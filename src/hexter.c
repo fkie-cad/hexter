@@ -40,8 +40,8 @@
 #include "utils/Strings.h"
 
 #define BIN_NAME "hexter"
-#define BIN_VS "1.11.4"
-#define BIN_LAST_CHANGED "12.08.2026"
+#define BIN_VS "1.11.5"
+#define BIN_LAST_CHANGED "03.09.2026"
 
 #define LIN_PARAM_IDENTIFIER ('-')
 #define WIN_PARAM_IDENTIFIER ('/')
@@ -639,12 +639,13 @@ int parseArgs(int argc, char** argv, FIND_CFG *find_cfg)
 
     if ( s != 0 )
     {
+        DPrint("Parsing args failed! (0x%x)\n", s);
         return s;
     }
 
     if ( run_mode == RUN_MODE_NONE )
     {
-//      EPrint("You have to specify either a -file or a -pid!\n");
+        EPrint("You have to specify either a -file or a -pid!\n");
         printUsage();
         return -1;
     }
@@ -680,15 +681,23 @@ int parseArgs(int argc, char** argv, FIND_CFG *find_cfg)
 
     if ( run_mode == RUN_MODE_FILE )
     {
+        DPrint("source path: %s\n", source);
         s = expandFilePath(source, g_file_info.path);
         if ( s != 0 )
+        {
+            EPrint("expandFilePath failed! (0x%x)\n", s);
             goto clean;
-    }    
+        }
+        DPrint("expanded path: %s\n", g_file_info.path);
+    }
     else
+    {
         snprintf(g_file_info.path, PATH_MAX, "%s", source);
+    }
     
 clean:
-    FEnter();
+    DPrint("s: 0x%x\n", s);
+    FLeave();
     return s;
 }
 

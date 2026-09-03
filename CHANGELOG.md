@@ -1,6 +1,12 @@
 # Change Log
 
 
+## v1.11.5 - 2026/09/03
+
+- realpath_noent for linux path expanding of non existing pathes.
+
+
+
 ## v1.11.4 - 2026/08/12
 
 - -ci case insensitive search now also works for -fu (utf-16le) in the ascii range

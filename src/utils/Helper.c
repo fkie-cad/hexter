@@ -10,8 +10,9 @@
     #include <dirent.h>
     #include <unistd.h>
     #include "TerminalUtil.h"
-#endif
-#if defined(_WIN32)
+
+    #include "FilesL.h"
+#elif defined(_WIN32)
     #include <conio.h>
     
     uint32_t GetFullPathNameA(char* lpFileName,uint32_t nBufferLength,char* lpBuffer,char** lpFilePart);
@@ -34,31 +35,37 @@
  */
 int expandFilePath(const char* src, char* dest)
 {
+    FEnter();
+    
+    int s = 0;
     //const char* env_home;
 
     if ( !src || src[0] == 0 )
-        return -1;
+    {
+        s = -1;
+        goto clean;
+    }
     size_t cch = strlen(src);
     if ( cch >= PATH_MAX )
-        return -1;
+    {
+        s = -2;
+        goto clean;
+    }
 
-#if defined(_LINUX) || defined(__APPLE__)
-    dest = realpath(src, dest);
-    if ( dest == NULL )
-        return -1;
-#elif defined(_WIN32)
+#if defined(_LINUX) || defined(__APPLE__) || defined(_WIN32)
     int fpl = GetFullPathNameA((char*)src, PATH_MAX, dest, NULL);
     if ( !fpl || fpl >= PATH_MAX )
     {
-        return -1;
+        s = -3;
+        goto clean;
     }
 #else
     snprintf(dest, PATH_MAX, "%s", src);
 #endif
 
-    dest[PATH_MAX-1] = 0;
-    
-    return 0;
+clean:
+    FLeave();
+    return s;
 }
 
 /**

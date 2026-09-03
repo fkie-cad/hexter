@@ -67,7 +67,7 @@ function buildTarget() {
     local build_flags=$5
     local ep=0
 
-    if [[ $verbose == 1 ]]; 
+    if [[ $verbose -ge 1 ]]; 
     then
         echo "buildTarget()"
         echo   "target="$target
@@ -112,7 +112,7 @@ function buildTarget() {
     local app_src="src/hexter.c src/Finder.c src/Printer.c src/ProcessHandlerLinux.c src/Writer.c src/utils/*.c"
     local sh_src="src/hexter.c src/Finder.c src/Printer.c src/ProcessHandlerLinux.c src/Writer.c src/utils/*.c"
 
-    if [[ $verbose == 1 ]]; 
+    if [[ $verbose -ge 2 ]]; 
     then
         flags="--verbose -Wl,--print-gc-sections $flags"
     fi
@@ -217,6 +217,10 @@ while (("$#")); do
             verbose=1
             shift 1
             ;;
+        -vv | --vverbose)
+            verbose=2
+            shift 1
+            ;;
         -x | --delete)
             target=$(( target | BUILD_TARGET_DEL ))
             shift 1
@@ -253,7 +257,7 @@ if (( $target == 0 )); then
     target=$BUILD_TARGET_APP
 fi
 
-if (( $verbose == 1 )); 
+if (( $verbose -ge 1 )); 
 then
     echo "target: "${target}
     echo "  clean: "$(( (target & BUILD_TARGET_CLN) > 0 ))
