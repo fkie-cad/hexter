@@ -218,6 +218,7 @@ int UTF8ToUTF16LE(unsigned char* outb, size_t* outlen, const unsigned char* in, 
 {
     unsigned short* out = (unsigned short*) outb;
     const unsigned char* processed = in;
+    const unsigned char* instart = in;
     unsigned short* outstart = out;
     unsigned short* outend;
     const unsigned char* inend = in + *inlen;
@@ -258,7 +259,7 @@ int UTF8ToUTF16LE(unsigned char* outb, size_t* outlen, const unsigned char* in, 
         {
             // trailing byte in leading position
             *outlen = (out - outstart) * 2;
-            *inlen = processed - in;
+            *inlen = processed - instart;
             return (-2);
         }
         else if ( d < 0xE0 )
@@ -280,7 +281,7 @@ int UTF8ToUTF16LE(unsigned char* outb, size_t* outlen, const unsigned char* in, 
         {
             // no chance for this in UTF-16
             *outlen = (out - outstart) * 2;
-            *inlen = processed - in;
+            *inlen = processed - instart;
             return (-2);
         }
 
@@ -344,94 +345,94 @@ int UTF8ToUTF16LE(unsigned char* outb, size_t* outlen, const unsigned char* in, 
         processed = in;
     }
     *outlen = (out - outstart) * 2;
-    *inlen = processed - in;
+    *inlen = processed - instart;
     return (0);
 }
 
-/**
- * UTF16LEToUTF8:
- * @out:  a pointer to an array of bytes to store the result
- * @outlen:  the length of @out
- * @inb:  a pointer to an array of UTF-16LE passwd as a byte array
- * @inlenb:  the length of @in in UTF-16LE chars
- *
- * Take a block of UTF-16LE ushort values in and try to convert it to an UTF-8
- * block of chars out. This function assumes the endian property
- * is the same between the native type of this machine and the
- * input one.
- *
- * Returns the number of byte written, or -1 by lack of space, or -2
- *     if the transcoding fails (for *in is not valid utf16 string)
- *     The value of *inlen after return is the number of octets consumed
- *     as the return value is positive, else unpredictable.
- *
- * (c) https://dev.w3.org/XML/encoding.c
- */
-int UTF16LEToUTF8(unsigned char* out, size_t* outlen, const unsigned char* inb, size_t* inlenb)
-{
-    unsigned char* outstart = out;
-    const unsigned char* processed = inb;
-    unsigned char* outend = out + *outlen;
-    unsigned short* in = (unsigned short*) inb;
-    unsigned short* inend;
-    unsigned int c, d, inlen;
-    unsigned char *tmp;
-    int bits;
-
-    if ((*inlenb % 2) == 1)
-        (*inlenb)--;
-    inlen = (unsigned int)(*inlenb / 2);
-    inend = in + inlen;
-    while ((in < inend) && (out - outstart + 5u < *outlen)) {
-        if (le) {
-            c= *in++;
-        } else {
-            tmp = (unsigned char *) in;
-            c = *tmp++;
-            c = c | (((unsigned int)*tmp) << 8);
-            in++;
-        }
-        if ((c & 0xFC00) == 0xD800) {    /* surrogates */
-            if (in >= inend) {           /* (in > inend) shouldn't happens */
-                break;
-            }
-            if (le) {
-                d = *in++;
-            } else {
-                tmp = (unsigned char *) in;
-                d = *tmp++;
-                d = d | (((unsigned int)*tmp) << 8);
-                in++;
-            }
-            if ((d & 0xFC00) == 0xDC00) {
-                c &= 0x03FF;
-                c <<= 10;
-                c |= d & 0x03FF;
-                c += 0x10000;
-            }
-            else {
-                *outlen = out - outstart;
-                *inlenb = processed - inb;
-                return(-2);
-            }
-        }
-
-        /* assertion: c is a single UTF-4 value */
-        if (out >= outend)
-            break;
-        if      (c <    0x80) {  *out++= (unsigned char)c;                bits= -6; }
-        else if (c <   0x800) {  *out++= ((c >>  6) & 0x1F) | 0xC0;  bits=  0; }
-        else if (c < 0x10000) {  *out++= ((c >> 12) & 0x0F) | 0xE0;  bits=  6; }
-        else                  {  *out++= ((c >> 18) & 0x07) | 0xF0;  bits= 12; }
-
-        for ( ; bits >= 0; bits-= 6) {
-            if (out >= outend)
-                break;
-            *out++= ((c >> bits) & 0x3F) | 0x80;
-        }
-        processed = (const unsigned char*) in;
-    }
-    *outlen = out - outstart;
-    *inlenb = processed - inb;
-    return(0);
-}
+///**
+// * UTF16LEToUTF8:
+// * @out:  a pointer to an array of bytes to store the result
+// * @outlen:  the length of @out
+// * @inb:  a pointer to an array of UTF-16LE passwd as a byte array
+// * @inlenb:  the length of @in in UTF-16LE chars
+// *
+// * Take a block of UTF-16LE ushort values in and try to convert it to an UTF-8
+// * block of chars out. This function assumes the endian property
+// * is the same between the native type of this machine and the
+// * input one.
+// *
+// * Returns the number of byte written, or -1 by lack of space, or -2
+// *     if the transcoding fails (for *in is not valid utf16 string)
+// *     The value of *inlen after return is the number of octets consumed
+// *     as the return value is positive, else unpredictable.
+// *
+// * (c) https://dev.w3.org/XML/encoding.c
+// */
+//int UTF16LEToUTF8(unsigned char* out, size_t* outlen, const unsigned char* inb, size_t* inlenb)
+//{
+//    unsigned char* outstart = out;
+//    const unsigned char* processed = inb;
+//    unsigned char* outend = out + *outlen;
+//    unsigned short* in = (unsigned short*) inb;
+//    unsigned short* inend;
+//    unsigned int c, d, inlen;
+//    unsigned char *tmp;
+//    int bits;
+//
+//    if ((*inlenb % 2) == 1)
+//        (*inlenb)--;
+//    inlen = (unsigned int)(*inlenb / 2);
+//    inend = in + inlen;
+//    while ((in < inend) && (out - outstart + 5u < *outlen)) {
+//        if (le) {
+//            c= *in++;
+//        } else {
+//            tmp = (unsigned char *) in;
+//            c = *tmp++;
+//            c = c | (((unsigned int)*tmp) << 8);
+//            in++;
+//        }
+//        if ((c & 0xFC00) == 0xD800) {    /* surrogates */
+//            if (in >= inend) {           /* (in > inend) shouldn't happens */
+//                break;
+//            }
+//            if (le) {
+//                d = *in++;
+//            } else {
+//                tmp = (unsigned char *) in;
+//                d = *tmp++;
+//                d = d | (((unsigned int)*tmp) << 8);
+//                in++;
+//            }
+//            if ((d & 0xFC00) == 0xDC00) {
+//                c &= 0x03FF;
+//                c <<= 10;
+//                c |= d & 0x03FF;
+//                c += 0x10000;
+//            }
+//            else {
+//                *outlen = out - outstart;
+//                *inlenb = processed - inb;
+//                return(-2);
+//            }
+//        }
+//
+//        /* assertion: c is a single UTF-4 value */
+//        if (out >= outend)
+//            break;
+//        if      (c <    0x80) {  *out++= (unsigned char)c;                bits= -6; }
+//        else if (c <   0x800) {  *out++= ((c >>  6) & 0x1F) | 0xC0;  bits=  0; }
+//        else if (c < 0x10000) {  *out++= ((c >> 12) & 0x0F) | 0xE0;  bits=  6; }
+//        else                  {  *out++= ((c >> 18) & 0x07) | 0xF0;  bits= 12; }
+//
+//        for ( ; bits >= 0; bits-= 6) {
+//            if (out >= outend)
+//                break;
+//            *out++= ((c >> bits) & 0x3F) | 0x80;
+//        }
+//        processed = (const unsigned char*) in;
+//    }
+//    *outlen = out - outstart;
+//    *inlenb = processed - inb;
+//    return(0);
+//}

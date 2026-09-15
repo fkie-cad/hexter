@@ -40,8 +40,8 @@
 #include "utils/Strings.h"
 
 #define BIN_NAME "hexter"
-#define BIN_VS "1.11.5"
-#define BIN_LAST_CHANGED "03.09.2026"
+#define BIN_VS "1.11.6"
+#define BIN_LAST_CHANGED "15.09.2026"
 
 #define LIN_PARAM_IDENTIFIER ('-')
 #define WIN_PARAM_IDENTIFIER ('/')

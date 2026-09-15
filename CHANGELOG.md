@@ -1,6 +1,11 @@
 # Change Log
 
 
+## v1.11.6 - 2026/09/15
+
+- UTF8ToUTF16LE inlen calculation fix
+
+
 ## v1.11.5 - 2026/09/03
 
 - realpath_noent for linux path expanding of non existing pathes.

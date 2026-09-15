@@ -136,8 +136,6 @@ static const uint8_t map_entry_col_width[6] = { 16, 5, 8, 5, 8, 8 };
 #define LINE_BUFFER_SPACE 513
 static const uint16_t line_size = 512;
 
-//static uint8_t* p_needle = NULL;
-//static uint32_t p_needle_ln;
 static int errsv = 0;
 
 /**

@@ -9,8 +9,8 @@ Compiles and runs under
 
 
 ## VERSION
-1.11.5  
-Last changed: 03.09.2026
+1.11.6  
+Last changed: 15.09.2026
 
 
 ## REQUIREMENTS
