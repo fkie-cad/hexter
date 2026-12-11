@@ -847,6 +847,7 @@ int sanitizePrintParams(uint32_t pid, PRINT_CFG *print_flags, COL_SIZES *col_siz
 {
     FEnter();
 
+    int s = 0;
     uint32_t col_size;
     uint8_t info_line_break = 0;
     
@@ -872,14 +873,16 @@ int sanitizePrintParams(uint32_t pid, PRINT_CFG *print_flags, COL_SIZES *col_siz
         if ( print_flags->cols == COL_MASK_OFFSET )
         {
             EPrint("Printing only offsets is not provided! Please select one or more of -pa, -px.\n");
-            return -6;
+            s = -6;
+            goto clean;
         }
         DPrint("print_flags->cols: 0x%x\n", print_flags->cols);
         if ( ( print_flags->cols < COL_MASK_OFFSET || print_flags->cols > (COL_MASK_OFFSET|COL_MASK_HEX|COL_MASK_ASCII) )
             && ( print_flags->cols != COL_MASK_BYTE_STRING && print_flags->cols != (COL_MASK_OFFSET|COL_MASK_BYTE_STRING) ) )
         {
             EPrint("Invalid column flags!\n");
-            return -7;
+            s = -7;
+            goto clean;
         }
     }
 
@@ -971,7 +974,8 @@ int sanitizePrintParams(uint32_t pid, PRINT_CFG *print_flags, COL_SIZES *col_siz
     if ( col_size == 0 )
     {
         EPrint("Col size error!\n");
-        return -1;
+        s = -1;
+        goto clean;
     }
 
     // normalize block_length to block size for continuous printing
@@ -997,17 +1001,26 @@ int sanitizePrintParams(uint32_t pid, PRINT_CFG *print_flags, COL_SIZES *col_siz
         if ( print_flags->start >= print_flags->end )
         {
             EPrint("Start offset 0x%zx is greater then the end offset of 0x%zx!\n\n", print_flags->start, print_flags->end);
-            return -1;
+            s = -1;
+            goto clean;
         }
         //if ( print_flags->start >= g_file_info.size )
         //{
         //    EPrint("Start offset 0x%zx is greater then the file size of 0x%zx!\n\n", print_flags->start, g_file_info.size);
-        //    return -1;
+        //    {
+        //      s = -1;
+        //        goto clean;
+        //    };
         //}
     }
     else if ( run_mode == RUN_MODE_PID )
     {
         info_line_break = makeStartHitAccessableMemory(pid, &print_flags->start);
+        if ( info_line_break >= 2 )
+        {
+            s = -1;
+            goto clean;
+        }
     }
 
     // normalize start offset to block size
@@ -1036,8 +1049,9 @@ int sanitizePrintParams(uint32_t pid, PRINT_CFG *print_flags, COL_SIZES *col_siz
     if ( info_line_break )
         printf("\n");
 
+clean:
     FLeave();
-    return 0;
+    return s;
 }
 
 uint8_t keepLengthPrintingRange(size_t start, size_t end, size_t* length)

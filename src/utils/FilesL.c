@@ -11,7 +11,7 @@ char *realpath_noent(const char *path, char *resolved)
 {
     FEnter();
 
-    int errsv = 0;
+    // int errsv = 0;
     char scratch[PATH_MAX] = { 0 };
     char suffix[PATH_MAX] = ""; // non-existing trailing part
     char tmp[PATH_MAX] = { 0 };

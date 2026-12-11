@@ -9,8 +9,8 @@ Compiles and runs under
 
 
 ## VERSION
-1.11.5  
-Last changed: 03.09.2026
+1.11.6  
+Last changed: 11.12.2026
 
 
 ## REQUIREMENTS
@@ -30,7 +30,7 @@ $ ./linuxBuild.sh -t app [-d|r] [-c] [-h]
 ### Linux (gcc) manual
 ```bash
 $ mkdir build
-$ gcc -o build/hexter -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Ofast src/hexter.c src/Finder.c src/Printer.c src/ProcessHandlerLinux.c src/Writer.c src/utils/*.c
+$ gcc -std=c17 -D_DEFAULT_SOURCE -o build/hexter -Wl,-z,relro,-z,now -D_FILE_OFFSET_BITS=64 -Ofast src/hexter.c src/Finder.c src/Printer.c src/ProcessHandlerLinux.c src/Writer.c src/utils/*.c
 ```
 
 Use `clang` instead of `gcc` in Termux on Android.

@@ -1,6 +1,15 @@
 # Change Log
 
 
+## v1.11.6 - 2026/12/11
+
+- bug fixes in `ProcessHandlerLinux`, return types, values, initialization and stuff.
+  `makeStartHitAccessableMemory` hits the next valid region now, if start is outside a region or the the region, start is in.
+  `fgets()` calls replaced with `getline()` calls.
+- removed unused unicode funcitions in `Printer`.
+- c language standard set to c17.
+
+
 ## v1.11.5 - 2026/09/03
 
 - realpath_noent for linux path expanding of non existing pathes.

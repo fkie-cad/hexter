@@ -42,7 +42,7 @@ static void fillHexGap(uint32_t k, uint32_t col_size, uint32_t hex_size);
 
 static void printAsciiCol(const uint8_t* buffer, size_t i, size_t size, uint32_t col_size);
 
-static void printUnicodeCol(const uint8_t* buffer, size_t i, size_t size, uint32_t col_size);
+// static void printUnicodeCol(const uint8_t* buffer, size_t i, size_t size, uint32_t col_size);
 
 void printPlainByteString(const uint8_t* buffer, size_t size);
 
@@ -62,9 +62,9 @@ static void printAsciiChar(
     const uint8_t c
 );
 
-static void printUnicodeChar(
-    const uint16_t c
-);
+// static void printUnicodeChar(
+//     const uint16_t c
+// );
 
 void (*printHexValue)(const uint64_t, const uint32_t, const char);
 
@@ -82,7 +82,7 @@ static int32_t highlight_hex_wait = 0;
 static uint32_t highlight_ascii_bytes = 0;
 static uint32_t highlight_unicode_bytes = 0;
 static int32_t highlight_ascii_wait = 0;
-static int32_t highlight_unicode_wait = 0;
+// static int32_t highlight_unicode_wait = 0;
 
 //static uint8_t* g_needle = NULL;
 //static uint32_t g_needle_ln;
@@ -554,27 +554,27 @@ void printAsciiCol(const uint8_t* buffer, size_t i, size_t size, uint32_t col_si
     }
 }
 
-void printUnicodeCol(const uint8_t* buffer, size_t i, size_t size, uint32_t col_size)
-{
-    size_t k = 0;
-    size_t temp_i;
-
-    for ( k = 0; k < col_size; k+=2 )
-    {
-        temp_i = i + k;
-        if ( temp_i+1 >= size )
-            break;
-
-        if ( skip_unicode_bytes > 0 )
-        {
-            printf(UNICODE_GAP);
-            skip_unicode_bytes-=2;
-            continue;
-        }
-
-        printUnicodeChar(*(uint16_t*)&buffer[temp_i]);
-    }
-}
+// void printUnicodeCol(const uint8_t* buffer, size_t i, size_t size, uint32_t col_size)
+// {
+//     size_t k = 0;
+//     size_t temp_i;
+//
+//     for ( k = 0; k < col_size; k+=2 )
+//     {
+//         temp_i = i + k;
+//         if ( temp_i+1 >= size )
+//             break;
+//
+//         if ( skip_unicode_bytes > 0 )
+//         {
+//             printf(UNICODE_GAP);
+//             skip_unicode_bytes-=2;
+//             continue;
+//         }
+//
+//         printUnicodeChar(*(uint16_t*)&buffer[temp_i]);
+//     }
+// }
 
 #define PRINT_HEX_COL_XX(__name__, __byte_size__, __str_size__, __type__) \
 uint32_t __name__(const uint8_t* buffer, size_t i, size_t size, uint32_t col_size) \
@@ -705,33 +705,33 @@ void printAsciiChar(const uint8_t c)
     }
 }
 
-void printUnicodeChar(const uint16_t c)
-{
-    if ( highlight_unicode_bytes > 0  && highlight_unicode_wait <= 0 )
-    {
-#ifdef _WIN32
-        SetConsoleTextAttribute(hStdout, BACKGROUND_INTENSITY);
-#else
-        printf(HIGHLIGHT_HEX_STYLE);
-#endif
-    }
-
-    if ( c == 0 || c == '\n' || c == '\r' || c == '\t')
-        printf("%lc", NO_PRINT_UC_SUBSTITUTION);
-    else
-        printf("%lc", c);
-
-    if ( highlight_unicode_bytes > 0 && highlight_unicode_wait <= 0)
-    {
-        highlight_unicode_bytes -= 2;
-#ifdef _WIN32
-        SetConsoleTextAttribute(hStdout, wOldColorAttrs);
-#else
-        resetAnsiFormat();
-#endif
-    }
-    highlight_unicode_wait -= 2;
-}
+// void printUnicodeChar(const uint16_t c)
+// {
+//     if ( highlight_unicode_bytes > 0  && highlight_unicode_wait <= 0 )
+//     {
+// #ifdef _WIN32
+//         SetConsoleTextAttribute(hStdout, BACKGROUND_INTENSITY);
+// #else
+//         printf(HIGHLIGHT_HEX_STYLE);
+// #endif
+//     }
+// 
+//     if ( c == 0 || c == '\n' || c == '\r' || c == '\t')
+//         printf("%lc", NO_PRINT_UC_SUBSTITUTION);
+//     else
+//         printf("%lc", c);
+// 
+//     if ( highlight_unicode_bytes > 0 && highlight_unicode_wait <= 0)
+//     {
+//         highlight_unicode_bytes -= 2;
+// #ifdef _WIN32
+//         SetConsoleTextAttribute(hStdout, wOldColorAttrs);
+// #else
+//         resetAnsiFormat();
+// #endif
+//     }
+//     highlight_unicode_wait -= 2;
+// }
 
 void Printer_setHighlightBytes(uint32_t v)
 {
