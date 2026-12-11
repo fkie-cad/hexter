@@ -40,7 +40,7 @@
 #include "utils/Strings.h"
 
 #define BIN_NAME "hexter"
-#define BIN_VS "1.11.6"
+#define BIN_VS "1.12.0"
 #define BIN_LAST_CHANGED "11.12.2026"
 
 #define LIN_PARAM_IDENTIFIER ('-')
@@ -287,6 +287,8 @@ int run(const char payload_format, const char* raw_payload, FIND_CFG *find_cfg)
             listProcessModules(pid);
         if ( g_process_list_flags & PROCESS_LIST_THREADS )
             listProcessThreads(pid);
+        if ( g_process_list_flags & PROCESS_LIST_STACK_TRACE )
+            listProcessStackTrace(pid);
         if ( g_process_list_flags & (PROCESS_LIST_HEAPS | PROCESS_LIST_HEAP_BLOCKS) )
         {
             uint32_t flag = (g_process_list_flags & (PROCESS_LIST_HEAPS|PROCESS_LIST_HEAP_BLOCKS)) >> 3;
@@ -403,6 +405,7 @@ void printHelp()
            "   * -lpx List entire process memory layout.\n"
            "   * -lpm List all process modules.\n"
            "   * -lpt List all process threads.\n"
+           "   * -lpst List process stack trace.\n"
            "   * -lph List all process heaps.\n"
            "   * -lphb List all process heaps and its blocks.\n"
            "   * -lrp List all running processes. Pass any pid or 0 to get it running.\n"
@@ -505,6 +508,10 @@ int parseArgs(int argc, char** argv, FIND_CFG *find_cfg)
         else if ( isArgOfType(argv[i], "-lpt") )
         {
             g_process_list_flags |= PROCESS_LIST_THREADS;
+        }
+        else if ( isArgOfType(argv[i], "-lpst") )
+        {
+            g_process_list_flags |= PROCESS_LIST_STACK_TRACE;
         }
         else if ( isArgOfType(argv[i], "-lph") )
         {

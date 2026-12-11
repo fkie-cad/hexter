@@ -1,6 +1,5 @@
 # Change Log
 
-
 ## v1.11.6 - 2026/12/11
 
 - in `ProcessHandlerLinux`
@@ -16,6 +15,9 @@
     - running processes listed ordered by id.
     - `listProcessThreads` implemented.
     - `writeProcessMemory` checks target before writing for better error handling.
+    - `listProcessStackTrace` stub.
+    - process name retrieved from exe or comm, instead of cmd line.
+    - heap area listing using glibc heap_info header.
 - removed unused unicode funcitions in `Printer`.
 - c language standard set to c17.
 

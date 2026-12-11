@@ -8,6 +8,7 @@
 uint64_t getSizeOfProcess(uint32_t pid);
 Bool listProcessModules(uint32_t pid);
 Bool listProcessThreads(uint32_t pid);
+Bool listProcessStackTrace(uint32_t pid);
 Bool listProcessMemory(uint32_t pid);
 
 Bool listProcessHeaps(uint32_t pid, int type);

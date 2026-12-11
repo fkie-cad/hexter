@@ -26,6 +26,8 @@
 #define PROCESS_LIST_HEAPS              (0x08)
 #define PROCESS_LIST_HEAP_BLOCKS        (0x10)
 #define PROCESS_LIST_RUNNING_PROCESSES  (0x20)
+#define PROCESS_LIST_STACK_TRACE        (0x40)
+
 
 
 #ifdef __cplusplus

@@ -63,9 +63,8 @@ static void printProcessModulesTableHeader();
 static int printProcModule(ProcMapsEntry* entry, size_t module_nr);
 
 static void printProcessHeapsTableHeader();
-static int printProcessHeap(ProcMapsEntry* entry, uint64_t last_module_inode, size_t module_nr);
+static void printHeapLine(size_t nr, uint64_t address, uint64_t size, const char* perms, const char* info);
 
-static Bool getProcName(uint32_t pid, char* name, size_t name_size);
 static Bool getProcComm(uint32_t pid, char* name, size_t name_size);
 static Bool getProcExePath(uint32_t pid, char* path, size_t path_size);
 static Bool getProcStat(uint32_t pid, ProcStat* proc_stat);
@@ -342,54 +341,6 @@ uint64_t getSizeOfProcess(uint32_t pid)
     fclose(fp);
 
     return started ? end_address - first.address : 0;
-}
-
-/**
- * Get fp name
- *
- * @param	pid uint32_t
- * @param	name char* allocated space for the name
- * @param	name_size size_t
- */
-Bool getProcName(uint32_t pid, char* name, size_t name_size)
-{
-    Bool res = true;
-    FILE *fp = NULL;
-    char *line = NULL;
-    size_t line_size = 0;
-    ssize_t len = 0;
-    char* tmp_name;
-
-    // -r--r--r-- ... cmdline
-    if ( !fopenProcessFile(pid, &fp, "cmdline", "r") )
-    {
-        res = false;
-        goto clean;
-    }
-    len = getline(&line, &line_size, fp);
-    if ( len == -1 )
-    {
-        res = false;
-        goto clean;
-    }
-    
-    if ( line[0] == 0 )
-    {
-        res = false;
-        goto clean;
-    }
-
-    getFileNameL(line, &tmp_name);
-
-    snprintf(name, name_size, "%s", tmp_name);
-    
-clean:
-    if ( line )
-        free(line);
-    if ( fp )
-        fclose(fp);
-    
-    return res;
 }
 
 /**
@@ -700,44 +651,148 @@ int printProcMapEntry(ProcMapsEntry* entry, uint64_t last_module_inode, size_t l
     return 0;
 }
 
+// glibc malloc, non-main arenas:
+// each heap is an anonymous mapping aligned to HEAP_MAX_SIZE,
+// [ rw-p : used part (mprotect_size) ][ ---p : reserved rest ],
+// starting with a heap_info header.
+// HEAP_MAX_SIZE = 2 * DEFAULT_MMAP_THRESHOLD_MAX = 2 * (4 MiB * sizeof(long)) = 64 MiB on 64-bit.
+// (May differ if the glibc.malloc.hugetlb tunable is used.)
+#define GLIBC_HEAP_MAX_SIZE (2ULL * 4 * 1024 * 1024 * sizeof(long))
+
+// max distance of ar_ptr behind the heap start for the first heap of an arena
+// (sizeof(heap_info): 32 before glibc 2.35, 48 since)
+#define GLIBC_HEAP_INFO_MAX_SIZE (0x40)
+
+// first fields of glibc's heap_info (malloc/arena.c), stable across versions
+typedef struct GlibcHeapInfo
+{
+    uint64_t ar_ptr;        // arena (malloc_state) of this heap
+    uint64_t prev;          // previous heap of the same arena, 0 for the first one
+    uint64_t size;          // current size in bytes
+    uint64_t mprotect_size; // size made PROT_READ|PROT_WRITE
+} GlibcHeapInfo;
+
+static Bool readGlibcHeapInfo(FILE* mem_fp, uint64_t address, GlibcHeapInfo* heap_info)
+{
+    if ( fseek(mem_fp, (long)address, SEEK_SET) != 0 )
+        return false;
+    return fread(heap_info, sizeof(*heap_info), 1, mem_fp) == 1;
+}
+
+static Bool isGlibcHeap(const GlibcHeapInfo* heap_info, uint64_t address, uint64_t region_end, uint64_t page_size)
+{
+    Bool is_first_heap = heap_info->prev == 0;
+    Bool arena_follows_header = heap_info->ar_ptr > address
+                             && heap_info->ar_ptr - address <= GLIBC_HEAP_INFO_MAX_SIZE;
+
+    return heap_info->mprotect_size != 0
+        && ( heap_info->mprotect_size & (page_size - 1) ) == 0
+        && heap_info->mprotect_size <= GLIBC_HEAP_MAX_SIZE
+        && address + heap_info->mprotect_size <= region_end
+        && heap_info->size != 0
+        && heap_info->size <= heap_info->mprotect_size
+        && is_first_heap == arena_follows_header;
+}
+
+static Bool isAnonymousRwRegion(const ProcMapsEntry* entry)
+{
+    return entry->inode == 0 && entry->pathname[0] == 0 && strcmp(entry->perms, "rw-p") == 0;
+}
+
 /**
- * List process heaps
- * 
+ * List process heaps:
+ *  - [heap]: glibc main arena (brk)
+ *  - mmap'd glibc arena heaps, verified via their heap_info header in /proc/pid/mem.
+ *    Without ptrace access, only unverified candidates (by address alignment) are shown.
+ *
  * @param pid uint32_t
- * @param type int (Winodws only)
+ * @param type int (Windows only)
  */
 Bool listProcessHeaps(uint32_t pid, int type)
 {
-    Bool s;
+    FILE* fp = NULL;
+    FILE* mem_fp = NULL;
+    char* line = NULL;
+    size_t line_size = 0;
+    ProcMapsEntry entry;
+    GlibcHeapInfo heap_info;
+    uint64_t address;
+    uint64_t region_end;
+    uint64_t page_size = (uint64_t)sysconf(_SC_PAGESIZE);
+    size_t heap_nr = 0;
+    char info[128];
+
+    if ( !fopenProcessMaps(pid, &fp) )
+    {
+        EPrint("Could not open process maps %u! (0x%x : %s)\n", pid, errsv, strerror(errsv));
+        return false;
+    }
+
+    // optional: arena heaps can only be verified with ptrace access
+    if ( !fopenProcessMemory(pid, &mem_fp, "r") )
+        mem_fp = NULL;
 
     printProcessHeapsTableHeader();
-    s = parseProcessMaps(pid, &printProcessHeap);
+
+    while ( queryNextRegion(fp, &entry, &line, &line_size) )
+    {
+        if ( strcmp(entry.pathname, "[heap]") == 0 )
+        {
+            printHeapLine(++heap_nr, entry.address, entry.size, entry.perms, "main arena (brk)");
+            continue;
+        }
+
+        if ( !isAnonymousRwRegion(&entry) )
+            continue;
+
+        region_end = entry.address + entry.size;
+
+        if ( mem_fp == NULL )
+        {
+            if ( (entry.address & (GLIBC_HEAP_MAX_SIZE - 1)) == 0 && entry.size <= GLIBC_HEAP_MAX_SIZE )
+                printHeapLine(++heap_nr, entry.address, entry.size, entry.perms, "arena heap? (unverified, no ptrace access)");
+            continue;
+        }
+
+        // merged VMAs may hold several heaps => check every aligned address in the region
+        address = (entry.address + GLIBC_HEAP_MAX_SIZE - 1) & ~(GLIBC_HEAP_MAX_SIZE - 1);
+        for ( ; address < region_end; address += GLIBC_HEAP_MAX_SIZE )
+        {
+            if ( !readGlibcHeapInfo(mem_fp, address, &heap_info) )
+                continue;
+            if ( !isGlibcHeap(&heap_info, address, region_end, page_size) )
+                continue;
+
+            snprintf(info, sizeof(info), "arena 0x%lx, used 0x%lx%s",
+                     heap_info.ar_ptr, heap_info.size, (heap_info.prev == 0) ? ", first heap of arena" : "");
+            printHeapLine(++heap_nr, address, heap_info.mprotect_size, entry.perms, info);
+        }
+    }
+
+    if ( heap_nr == 0 )
+        printf("No heap found.\n");
     printf("\n");
 
-    return s;
+    free(line);
+    fclose(fp);
+    if ( mem_fp )
+        fclose(mem_fp);
+
+    return true;
 }
 
 void printProcessHeapsTableHeader()
 {
     printf("List of heaps:\n");
-    printf("%-*s | %-*s | %-*s | %*s | %*s | %*s | %-*s\n",
-        g_map_entry_col_width[0]+2, "address", g_map_entry_col_width[0]+2, "size", g_map_entry_col_width[1], "perms", g_map_entry_col_width[2]+2, "offset",
-        g_map_entry_col_width[3], "dev", g_map_entry_col_width[4], "inode", g_map_entry_col_width[5], "name");
-    printf("-------------------------------------------------------------------------------------------\n");
+    printf("%-4s | %-*s | %-*s | %-*s | %s\n", "nr",
+        g_map_entry_col_width[0]+2, "address", g_map_entry_col_width[0]+2, "size", g_map_entry_col_width[1], "perms", "info");
+    printf("-----+--------------------+--------------------+-------+------------------------------\n");
 }
 
-int printProcessHeap(ProcMapsEntry* entry, uint64_t last_module_inode, size_t line_nr)
+static void printHeapLine(size_t nr, uint64_t address, uint64_t size, const char* perms, const char* info)
 {
-    if ( strnlen(entry->pathname, MAX_PROC_MAP_PATH_NAME) == 0 )
-        return 1;
-    if ( strncmp(entry->pathname, "[heap]", 10) != 0 )
-        return 2;
-
-    printf("0x%0*lx | 0x%0*lx | %*s | 0x%0*lx | %*s | %*lu | %s\n",
-            g_map_entry_col_width[0], entry->address, g_map_entry_col_width[0], entry->size, g_map_entry_col_width[1], entry->perms, g_map_entry_col_width[2], entry->offset,
-            g_map_entry_col_width[3], entry->dev, g_map_entry_col_width[4], entry->inode, entry->pathname);
-
-    return 0;
+    printf("%4zu | 0x%0*lx | 0x%0*lx | %*s | %s\n", nr,
+        g_map_entry_col_width[0], address, g_map_entry_col_width[0], size, g_map_entry_col_width[1], perms, info);
 }
 
 /**
@@ -829,7 +884,14 @@ Bool printProcessRegions(uint32_t pid, uint64_t start, uint32_t skip_bytes, FIND
     }
 
     if ( (g_print_flags.mode&MODE_FLAG_FIND) )
-        Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
+    {
+        int s = Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
+        if ( s != 0 )
+        {
+            res = false;
+            goto clean;
+        }
+    }
 
     while ( queryNextRegion(fp, &entry, &line, &line_size) )
     {
@@ -1107,12 +1169,26 @@ int filter(const struct dirent *dir)
 void processdir(const struct dirent *dir)
 {
     uint32_t pid;
-    char proc_name[513] = {0};
+    char exe_path[PATH_MAX] = {0};
+    char comm[64] = {0};
+    char* exe_name = NULL;
+    const char* proc_name = "";
     ProcStat proc_stat;
 
     parseUint32(dir->d_name, &pid, 10);
-    if ( !getProcName(pid, proc_name, sizeof(proc_name)) )
-        getProcComm(pid, proc_name, sizeof(proc_name));
+
+    // name: basename of /proc/pid/exe (exact, not affected by argv rewriting),
+    // fallback /proc/pid/comm (kernel threads, zombies, no access)
+    if ( getProcExePath(pid, exe_path, sizeof(exe_path)) )
+    {
+        getFileNameL(exe_path, &exe_name);
+        proc_name = exe_name;
+    }
+    else if ( getProcComm(pid, comm, sizeof(comm)) )
+    {
+        proc_name = comm;
+    }
+    
     if ( !getProcStat(pid, &proc_stat) )
     {
         return;
@@ -1120,6 +1196,12 @@ void processdir(const struct dirent *dir)
 
     printf("0x%08x | 0x%08x | %8d | 0x%016lx | 0x%08x | %-8s | %s\n",
             pid, proc_stat.ppid, proc_stat.num_threads, proc_stat.vsize, proc_stat.rss, getStateString(proc_stat.state), proc_name);
+}
+
+Bool listProcessStackTrace(uint32_t pid)
+{
+    printf("listProcessStackTrace: Not implemented yet!\n");
+    return false;
 }
 
 static const char* getStateString(char c)
