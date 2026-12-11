@@ -1,5 +1,17 @@
 # Change Log
 
+
+
+## v1.12.0 - 2026/12/12
+- in `ProcessHandlerWin`
+    - bug fixes, leaks, protections.
+    - memory layout labels stack and TEB regions
+    - `listProcessStackTrace` lists a stack trace.
+- `Finder_initFailure` checks needle and it's length now. 
+  Its callers check its return type and bail out on failure.
+
+
+
 ## v1.11.6 - 2026/12/11
 
 - in `ProcessHandlerLinux`

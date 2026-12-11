@@ -142,7 +142,11 @@ void print(FILE_INFO* file_info, PRINT_CFG *print_flags, FIND_CFG *find_cfg)
     Printer_setSkipBytes(print_flags->skip);
     if ( print_flags->mode&MODE_FLAG_FIND )
     {
-        Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
+        int s = Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
+        if ( s != 0 )
+        {
+            goto clean;
+        }
     }
     
     printBlockLoop(print_flags, nr_of_parts, buffer, fi, buffer_size, block_start, print_flags->end, find_cfg);

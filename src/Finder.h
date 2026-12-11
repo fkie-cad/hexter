@@ -1,6 +1,9 @@
 #ifndef HEXTER_SRC_FINDER_H
 #define HEXTER_SRC_FINDER_H
 
+#define FINDER_MAX_NEEDLE_LN (0x10000) // failure values (<= needle_ln-1) must fit uint16_t
+
+
 
 int Finder_initFailure(
     const uint8_t* needle, 

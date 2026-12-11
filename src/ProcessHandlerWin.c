@@ -8,7 +8,10 @@
 #include <conio.h>
 #include <intsafe.h>
 #include <psapi.h>
+#include <dbghelp.h>
 
+#include "inc/nt.h"
+#include "inc/winThreads.h"
 #include "ProcessHandlerWin.h"
 #include "Printer.h"
 #include "Finder.h"
@@ -19,23 +22,24 @@
 
 #define PAGE_R_W_E ((PAGE_READONLY|PAGE_READWRITE|PAGE_WRITECOPY|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))
 
-typedef int (*MemInfoCallback)(HANDLE, MEMORY_BASIC_INFORMATION*);
+typedef int (MemInfoCallback)(HANDLE, MEMORY_BASIC_INFORMATION*, void*);
+typedef MemInfoCallback *PMemInfoCallback;
 
-size_t getModuleSize(uint8_t* p, MEMORY_BASIC_INFORMATION info, HANDLE process);
-size_t readProcessBlock(BYTE* base_addr, size_t base_off, DWORD region_size, size_t n_size, HANDLE process,
+size_t getAllocationSize(HANDLE process, const MEMORY_BASIC_INFORMATION* info);
+size_t readProcessBlock(BYTE* base_addr, size_t base_off, size_t region_size, size_t n_size, HANDLE process,
                         uint8_t* block);
 BOOL getNextPrintableRegion(HANDLE process, MEMORY_BASIC_INFORMATION* info, uint8_t** p, char* file_name, int print_s, PVOID last_base);
 BOOL queryNextRegion(HANDLE process, uint8_t** p, MEMORY_BASIC_INFORMATION* info);
 BOOL queryNextAccessibleRegion(HANDLE process, uint8_t** p, MEMORY_BASIC_INFORMATION* info);
 BOOL queryNextAccessibleBaseRegion(HANDLE process, uint8_t** p, MEMORY_BASIC_INFORMATION* info);
-size_t printMemoryBlock(HANDLE process, BYTE* base_addr, size_t base_off, DWORD region_size, uint8_t* buffer);
-size_t findNeedleInProcessMemoryBlock(BYTE* base_addr, DWORD base_size, size_t offset, HANDLE process, FIND_CFG *find_cfg);
+size_t printMemoryBlock(HANDLE process, BYTE* base_addr, size_t base_off, size_t region_size, uint8_t* buffer);
+size_t findNeedleInProcessMemoryBlock(BYTE* base_addr, size_t base_size, size_t offset, HANDLE process, FIND_CFG *find_cfg);
 BOOL openSnapAndME(HANDLE* snap, MODULEENTRY32* me32, uint32_t pid, DWORD dwFlags);
 BOOL openSnap(HANDLE* snap, uint32_t pid, DWORD dwFlags);
 BOOL openME(HANDLE* snap, MODULEENTRY32* me32);
 BOOL openProcessAndSnapAndME(HANDLE* process, HANDLE* snap, MODULEENTRY32* me32, uint32_t pid, DWORD dwFlags);
 void initME32(MODULEENTRY32* me32);
-BOOL addressIsInRegionRange(size_t address, size_t base, DWORD size);
+BOOL addressIsInRegionRange(size_t address, size_t base, size_t size);
 void ProcessHandler_cleanUp(HANDLE snap, HANDLE process);
 BOOL openProcess(HANDLE* process, uint32_t pid);
 Bool getProcessHeapListSnapshot(HANDLE* hHeapSnap, HEAPLIST32* hl, DWORD pid);
@@ -44,22 +48,16 @@ const char* getHEFlagString(DWORD flag);
 const char* getHLFlagString(DWORD flag);
 BOOL isKnownProtection(DWORD protect);
 const char* getProtectString(DWORD protect);
-int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info);
-int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, MemInfoCallback cb);
+MemInfoCallback printMemoryInfo;
+int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, PMemInfoCallback cb, void* ctx);
 const char* getMemoryStateString(DWORD state);
 const char* getMemoryTypeString(DWORD type);
 int printRegionProcessMemory(HANDLE process, BYTE* base_addr, size_t base_off, SIZE_T region_size, size_t found, FIND_CFG *find_cfg);
-BOOL getRegion(size_t address, HANDLE process, MEMORY_BASIC_INFORMATION* info, uint8_t* info_p);
+BOOL getRegion(size_t address, HANDLE process, MEMORY_BASIC_INFORMATION* info, uint8_t** info_p);
 BOOL getRegionName(HANDLE process, PVOID base, char* file_name);
-//BOOL notAccessibleRegion(MEMORY_BASIC_INFORMATION* info);
 BOOL isAccessibleRegion(MEMORY_BASIC_INFORMATION* info);
-BOOL setRegionProtection(HANDLE process, MEMORY_BASIC_INFORMATION* info, DWORD new_protect, DWORD* old_protect);
-//BOOL keepLengthInModule(uint8_t* p, MEMORY_BASIC_INFORMATION* info, HANDLE process, size_t start, size_t* length);
-void printModuleRegionInfo(MEMORY_BASIC_INFORMATION* info, const char* file_name, uint8_t* p, HANDLE process);
+void printModuleRegionInfo(MEMORY_BASIC_INFORMATION* info, const char* file_name, HANDLE process);
 void printRunningProcessInfo(PROCESSENTRY32* pe32);
-
-//static uint8_t* p_needle = NULL;
-//static uint32_t p_needle_ln;
 
 static WORD wOldColorAttrs;
 static HANDLE hStdout;
@@ -100,20 +98,20 @@ uint8_t makeStartHitAccessableMemory(uint32_t pid, size_t* start)
     uint8_t info_line_break = 0;
 
     if ( !openProcess(&process, pid) )
-        return false;
+        return 2;
     
     for ( p = NULL;
           VirtualQueryEx(process, p, &info, sizeof(info)) == sizeof(info);
           p += info.RegionSize )
     {
-        if ( info.Protect == PAGE_NOACCESS || info.Protect == 0 )
+        if ( !isAccessibleRegion(&info) )
             continue;
         
         base_addr = info.BaseAddress;
         if ( *start < (size_t) base_addr )
             break;
 
-        if ( addressIsInRegionRange(*start, (size_t) base_addr, (DWORD)info.RegionSize) )
+        if ( addressIsInRegionRange(*start, (size_t) base_addr, info.RegionSize) )
         {
 //            info_line_break = keepLengthInModule(p, &info, process, *start, &g_print_flags.block_length);
             CloseHandle(process);
@@ -135,10 +133,10 @@ uint8_t makeStartHitAccessableMemory(uint32_t pid, size_t* start)
 
     if ( (*start) > 0 )
     {
-        printf("Info: Start offset 0x%zx does not hit a module!\nSetting it to 0x%p!\n", (*start), info.AllocationBase);
+        printf("Info: Start offset 0x%zx does not hit a module!\nSetting it to 0x%p!\n", (*start), info.BaseAddress);
         info_line_break = 1;
     }
-    (*start) = (size_t) info.AllocationBase;
+    (*start) = (size_t) info.BaseAddress;
 
     CloseHandle(process);
     
@@ -146,31 +144,32 @@ uint8_t makeStartHitAccessableMemory(uint32_t pid, size_t* start)
 }
 
 /**
- * Calculate size of Module, i.e. continuous regions with the same name.
- * 
- * @param info 
- * @param process 
- * @return 
+ * Calculate the size of the allocation that contains info->BaseAddress.
+ * An allocation is the contiguous run of regions sharing info->AllocationBase,
+ * including reserved, guard and no-access regions (e.g. section gaps, stack reserve).
+ * For a MEM_IMAGE allocation this equals the image's SizeOfImage.
+ *
+ * @param process HANDLE
+ * @param info MEMORY_BASIC_INFORMATION* any region of the allocation
+ * @return size_t allocation size in bytes, 0 for free memory
  */
-size_t getModuleSize(uint8_t* p, MEMORY_BASIC_INFORMATION info, HANDLE process)
+size_t getAllocationSize(HANDLE process, const MEMORY_BASIC_INFORMATION* info)
 {
-    size_t module_size = info.RegionSize;
-    size_t module_base = (uintptr_t) info.AllocationBase;
+    MEMORY_BASIC_INFORMATION region;
+    uint8_t* allocation_base = (uint8_t*) info->AllocationBase;
+    uint8_t* p = allocation_base;
 
-    for ( p += info.RegionSize; // skip one region, cause it's already handled
-          VirtualQueryEx(process, p, &info, sizeof(info)) == sizeof(info);
-          p += info.RegionSize )
+    if ( info->State == MEM_FREE )
+        return 0;
+
+    while ( VirtualQueryEx(process, p, &region, sizeof(region)) == sizeof(region) )
     {
-        if ( info.Protect == PAGE_NOACCESS || info.Protect == 0 )
-            continue;
-
-        if ( module_base != (uintptr_t) info.AllocationBase )
+        if ( region.State == MEM_FREE || region.AllocationBase != info->AllocationBase )
             break;
-
-        module_size += info.RegionSize;
+        p = (uint8_t*) region.BaseAddress + region.RegionSize;
     }
 
-    return module_size;
+    return (size_t) (p - allocation_base);
 }
 
 BOOL listProcessModules(uint32_t pid)
@@ -251,18 +250,13 @@ int writeProcessMemory(uint32_t pid, uint8_t* payload, uint32_t payload_ln, size
     PVOID base_addr = (PVOID) start;
     BOOL s;
     SIZE_T bytes_written = 0;
-    DWORD last_error;
-    DWORD old_protect;
-
-    const DWORD nSize = 512;
-    char f_path[512];
-    char* file_name;
-    memset(f_path, 0, 512);
+    DWORD old_protect = 0;
+    int ret = 0;
 
     if ( !openProcess(&process, pid) )
         return 1;
 
-    s = getRegion(start, process, &info, info_p);
+    s = getRegion(start, process, &info, &info_p);
     if ( !s )
     {
         printf("Error: No region hit for writing\n");
@@ -270,36 +264,27 @@ int writeProcessMemory(uint32_t pid, uint8_t* payload, uint32_t payload_ln, size
         return 2;
     }
 
-    GetModuleFileNameExA(process, info.AllocationBase, f_path, nSize);
-    getFileNameL(f_path, &file_name);
-
-    s = VirtualProtectEx(process, base_addr, payload_ln, PAGE_EXECUTE_READWRITE, &old_protect);
-    if ( !s )
+    BOOL protect_changed = VirtualProtectEx(process, base_addr, payload_ln, PAGE_EXECUTE_READWRITE, &old_protect);
+    if ( !protect_changed )
     {
-        last_error = GetLastError();
-        printf(" - Error (0x%lx): VirtualProtect at 0x%p\n", last_error, base_addr);
+        EPrint(" - VirtualProtect at 0x%p! (0x%lx)\n", base_addr, GetLastError());
     }
 
     s = WriteProcessMemory(process, base_addr, payload, payload_ln, &bytes_written);
-
-    if ( !s )
+    if ( !s || bytes_written != payload_ln )
     {
-        last_error = GetLastError();
-        printf(" - Error (0x%lx): WriteProcessMemory %zu bytes at 0x%p\n", last_error, bytes_written, base_addr);
-//        printError("WriteProcessMemory", last_error);
+        EPrint(" - WriteProcessMemory %zu/%u bytes at 0x%p! (0x%lx)\n", bytes_written, payload_ln, base_addr, GetLastError());
+        ret = 3;
     }
-
-    s = VirtualProtectEx(process, base_addr, payload_ln, old_protect, &old_protect);
-    if ( !s )
+    
+    if ( protect_changed && !VirtualProtectEx(process, base_addr, payload_ln, old_protect, &old_protect) )
     {
-        last_error = GetLastError();
-        printf(" - Error (0x%lx): VirtualProtect at 0x%p\n", last_error, base_addr);
-//        printError("VirtualProtect", last_error);
+        EPrint(" - VirtualProtect at 0x%p! (0x%lx)\n", base_addr, GetLastError());
     }
 
     CloseHandle(process);
 
-    return 0;
+    return ret;
 }
 
 /**
@@ -319,7 +304,6 @@ BOOL printProcessRegions(uint32_t pid, size_t start, uint32_t skip_bytes, FIND_C
     int print_s = 0;
     uint8_t *info_p = NULL;
     PVOID last_base = 0;
-    DWORD old_protect = 0;
 
     size_t base_off;
     size_t found = FIND_FAILURE;
@@ -332,7 +316,7 @@ BOOL printProcessRegions(uint32_t pid, size_t start, uint32_t skip_bytes, FIND_C
     if ( !openProcess(&process, pid) )
         return FALSE;
 
-    s = getRegion(start, process, &info, info_p);
+    s = getRegion(start, process, &info, &info_p);
     if ( !s )
     {
         printf("ERROR: No region hit!\n");
@@ -340,32 +324,34 @@ BOOL printProcessRegions(uint32_t pid, size_t start, uint32_t skip_bytes, FIND_C
         return FALSE;
     }
 
-    if ( (g_print_flags.mode&MODE_FLAG_FIND) )
-        Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
+    if ( g_print_flags.mode & MODE_FLAG_FIND )
+    {
+        if ( Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL) != 0 )
+        {
+            CloseHandle(process);
+            return FALSE;
+        }
+    }
 
     getRegionName(process, info.AllocationBase, file_name);
     info_p = info.BaseAddress;
     last_base = info.AllocationBase;
 //  base_off = start - (size_t) info.AllocationBase; // ?? why not info.BaseAddress ??
     base_off = start - (size_t) info.BaseAddress; //
-    printModuleRegionInfo(&info, file_name, info_p, process);
+    printModuleRegionInfo(&info, file_name, process);
 
     while ( s )
     {
-        old_protect = 0;
-//      setRegionProtection(process, &info, PAGE_READONLY, &old_protect);
-
         if ( (g_print_flags.mode&MODE_FLAG_FIND) )
         {
-            found = findNeedleInProcessMemoryBlock(info.BaseAddress, (DWORD)info.RegionSize, base_off, process, find_cfg);
+            found = findNeedleInProcessMemoryBlock(info.BaseAddress, info.RegionSize, base_off, process, find_cfg);
             if ( found == FIND_FAILURE )
             {
-                setRegionProtection(process, &info, old_protect, &old_protect);
-                
                 if ( !getNextPrintableRegion(process, &info, &info_p, file_name, print_s, last_base) )
                     break;
 
                 last_base = info.AllocationBase;
+                base_off = 0;
                 continue;
             }
             else
@@ -381,13 +367,11 @@ BOOL printProcessRegions(uint32_t pid, size_t start, uint32_t skip_bytes, FIND_C
 //        Printer_setSkipBytes(skip_bytes);
         print_s = printRegionProcessMemory(process, info.BaseAddress, base_off, info.RegionSize, found, find_cfg);
 
-//        setRegionProtection(process, &info, old_protect, &old_protect);
-
         if ( !getNextPrintableRegion(process, &info, &info_p, file_name, print_s, last_base) )
             break;
 
         if ( print_s == 1 )
-            printModuleRegionInfo(&info, file_name, info_p, process);
+            printModuleRegionInfo(&info, file_name, process);
         last_base = info.AllocationBase;
         base_off = 0;
     }
@@ -398,29 +382,13 @@ BOOL printProcessRegions(uint32_t pid, size_t start, uint32_t skip_bytes, FIND_C
     return TRUE;
 }
 
-void printModuleRegionInfo(MEMORY_BASIC_INFORMATION* info, const char* file_name, uint8_t* p, HANDLE process)
+void printModuleRegionInfo(MEMORY_BASIC_INFORMATION* info, const char* file_name, HANDLE process)
 {
-    size_t module_size = getModuleSize(p, *info, process);
-    printf("%s (0x%p - 0x%p):\n", file_name, (BYTE*) info->AllocationBase, (BYTE*) ((uintptr_t) info->AllocationBase + module_size));
-//    printf("%s (0x%p - 0x%p):\n", file_name, (BYTE*) info->AllocationBase, (BYTE*) info->AllocationBase + info->RegionSize);
-}
+    uint8_t* allocation_base = (uint8_t*) info->AllocationBase;
+    size_t allocation_size = getAllocationSize(process, info);
+    const char* name = ( file_name[0] != 0 ) ? file_name : getMemoryTypeString(info->Type);
 
-BOOL setRegionProtection(HANDLE process, MEMORY_BASIC_INFORMATION* info, DWORD new_protect, DWORD* old_protect)
-{
-    BOOL s;
-    
-    // VirtualProtectEx fails (with no consequences) if private and yet readable and set to readable. 
-    if ( info->Type == MEM_PRIVATE && *old_protect == 0 && ( info->Protect == PAGE_READWRITE || info->Protect == PAGE_READONLY ) )
-        return TRUE;
-    
-    s = VirtualProtectEx(process, info->BaseAddress, info->RegionSize, new_protect, old_protect);
-    if ( !s )
-    {
-        printf(" - Error (0x%lx): VirtualProtect at 0x%zx\n", GetLastError(), (size_t) info->BaseAddress);
-        return FALSE;
-    }
-    
-    return TRUE;
+    printf("%s (0x%p - 0x%p):\n", name, allocation_base, allocation_base + allocation_size);
 }
 
 BOOL getNextPrintableRegion(HANDLE process, MEMORY_BASIC_INFORMATION* info, uint8_t** p, char* file_name,
@@ -527,7 +495,7 @@ int printRegionProcessMemory(HANDLE process, BYTE* base_addr, size_t base_off, S
     uint32_t skip_bytes;
     int s = 0;
 
-    n_size = printMemoryBlock(process, base_addr, base_off, (DWORD)region_size, buffer);
+    n_size = printMemoryBlock(process, base_addr, base_off, region_size, buffer);
     base_off += n_size;
 
     if ( !(g_print_flags.mode&MODE_FLAG_CONTINUOUS_PRINTING) )
@@ -541,10 +509,10 @@ int printRegionProcessMemory(HANDLE process, BYTE* base_addr, size_t base_off, S
         input = (char)_getch();
 
         if ( input == ENTER )
-            n_size = printMemoryBlock(process, base_addr, base_off, (DWORD)region_size, buffer);
+            n_size = printMemoryBlock(process, base_addr, base_off, region_size, buffer);
         else if ( (g_print_flags.mode&MODE_FLAG_FIND) && input == NEXT )
         {
-            found = findNeedleInProcessMemoryBlock(base_addr, (DWORD)region_size, found + find_cfg->needle_ln, process, find_cfg);
+            found = findNeedleInProcessMemoryBlock(base_addr, region_size, found + find_cfg->needle_ln, process, find_cfg);
             if ( found == FIND_FAILURE )
             {
                 s = 0;
@@ -558,14 +526,16 @@ int printRegionProcessMemory(HANDLE process, BYTE* base_addr, size_t base_off, S
 
             printf("\n");
 //            SetConsoleTitle();
-            n_size = printMemoryBlock(process, base_addr, base_off, (DWORD)region_size, buffer);
+            n_size = printMemoryBlock(process, base_addr, base_off, region_size, buffer);
         }
         else if ( input == QUIT )
         {
             s = 1;
             break;
         }
-
+        else if ( input != ENTER )
+            continue;
+        
         base_off += n_size;
 
         if ( base_off == region_size )
@@ -588,7 +558,7 @@ int printRegionProcessMemory(HANDLE process, BYTE* base_addr, size_t base_off, S
  * @return
  */
 size_t
-printMemoryBlock(HANDLE process, BYTE* base_addr, size_t base_off, DWORD region_size, uint8_t* buffer)
+printMemoryBlock(HANDLE process, BYTE* base_addr, size_t base_off, size_t region_size, uint8_t* buffer)
 {
 //    size_t n_size = 0;
     size_t n_read = 0;
@@ -633,19 +603,17 @@ printMemoryBlock(HANDLE process, BYTE* base_addr, size_t base_off, DWORD region_
  * @param    block uint8_t* pre-allocated block to store read bytes in
  * @return size_t number of read bytes
  */
-size_t readProcessBlock(BYTE* base_addr, size_t base_off, DWORD region_size, size_t n_size, HANDLE process,
+size_t readProcessBlock(BYTE* base_addr, size_t base_off, size_t region_size, size_t n_size, HANDLE process,
                         uint8_t* block)
 {
     SIZE_T bytes_read = 0;
     BOOL s;
 
     // adjust read size if it exceeds region size
+    if ( base_off >= region_size )
+        return 0;
     if ( base_off + n_size > region_size )
-    {
         n_size = region_size - base_off;
-        if ( n_size == 0 )
-            return 0;
-    }
 
     s = ReadProcessMemory(process, (LPCVOID) (base_addr + base_off), block, n_size, &bytes_read);
 
@@ -667,11 +635,11 @@ size_t readProcessBlock(BYTE* base_addr, size_t base_off, DWORD region_size, siz
  * @param info MEMORY_BASIC_INFORMATION*
  * @return BOOL
  */
-BOOL getRegion(size_t address, HANDLE process, MEMORY_BASIC_INFORMATION* info, uint8_t* info_p)
+BOOL getRegion(size_t address, HANDLE process, MEMORY_BASIC_INFORMATION* info, uint8_t** info_p)
 {
-    for ( info_p = NULL;
-          VirtualQueryEx(process, info_p, info, sizeof(*info)) == sizeof(*info);
-          info_p += info->RegionSize )
+    for ( (*info_p) = NULL;
+          VirtualQueryEx(process, (*info_p), info, sizeof(*info)) == sizeof(*info);
+          (*info_p) += info->RegionSize )
     {
 //        printf(" - check: 0x%p, 0x%p, \n", info->BaseAddress, info->RegionSize);
         if ( !isAccessibleRegion(info) )
@@ -680,7 +648,7 @@ BOOL getRegion(size_t address, HANDLE process, MEMORY_BASIC_INFORMATION* info, u
 //        printf(" - - is accessable: 0x%p, 0x%p, 0x%p, \n", address, info->BaseAddress, info->RegionSize);
         if ( address < (uintptr_t)info->BaseAddress )
             return FALSE;
-        if ( addressIsInRegionRange(address, (size_t) info->BaseAddress, (DWORD)info->RegionSize) )
+        if ( addressIsInRegionRange(address, (size_t) info->BaseAddress, info->RegionSize) )
             return TRUE;
     }
     return FALSE;
@@ -705,7 +673,7 @@ BOOL getRegion(size_t address, HANDLE process, MEMORY_BASIC_INFORMATION* info, u
 //    return FALSE;
 //}
 
-BOOL addressIsInRegionRange(size_t address, size_t base, DWORD size)
+BOOL addressIsInRegionRange(size_t address, size_t base, size_t size)
 {
     size_t end = base + size;
 //    printf(" - - - addressIsInRegionRange: 0x%p, 0x%p, 0x%p, \n", address, base, end);
@@ -723,7 +691,7 @@ BOOL addressIsInRegionRange(size_t address, size_t base, DWORD size)
  * @return size_t absolute found address
  */
 size_t
-findNeedleInProcessMemoryBlock(BYTE* base_addr, DWORD base_size, size_t offset, HANDLE process, FIND_CFG *find_cfg)
+findNeedleInProcessMemoryBlock(BYTE* base_addr, size_t base_size, size_t offset, HANDLE process, FIND_CFG *find_cfg)
 {
     size_t found = FIND_FAILURE;
     size_t block_i;
@@ -821,7 +789,7 @@ BOOL openSnap(HANDLE* snap, uint32_t pid, DWORD dwFlags)
     (*snap) = CreateToolhelp32Snapshot(dwFlags, pid);
     if ( (*snap) == INVALID_HANDLE_VALUE)
     {
-        printf("ERROR (0x%lx): CreateToolhelp32Snapshot(0x%x, 0x%x)\n", GetLastError(), dwFlags, pid);
+        EPrint("CreateToolhelp32Snapshot(0x%lx, 0x%x) failed! (0x%lx)\n", dwFlags, pid, GetLastError());
         return FALSE;
     }
     return TRUE;
@@ -834,7 +802,7 @@ BOOL openME(HANDLE* snap, MODULEENTRY32* me32)
     if ( !Module32First((*snap), me32))
     {
         last_error = GetLastError();
-        printf("ERROR (0x%lx): Module32First", last_error);
+        EPrint("Module32First failed! (0x%lx)\n", last_error);
         return FALSE;
     }
     return TRUE;
@@ -848,11 +816,13 @@ void initME32(MODULEENTRY32* me32)
 
 void ProcessHandler_cleanUp(HANDLE snap, HANDLE process)
 {
-    if ( snap ) CloseHandle(snap);
-    if ( process ) CloseHandle(process);
+    if ( snap != INVALID_HANDLE_VALUE )
+        CloseHandle(snap);
+    if ( process )
+        CloseHandle(process);
 }
 
-int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, MemInfoCallback cb)
+int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, PMemInfoCallback cb, void* ctx)
 {
     uint8_t *p = NULL;
     int s = 0;
@@ -861,7 +831,7 @@ int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, MemInfo
           VirtualQueryEx(process, p, info, sizeof(*info)) == sizeof(*info);
           p += info->RegionSize )
     {
-        s = cb(process, info);
+        s = cb(process, info, ctx);
         if ( s != 0 )
             return s;
     }
@@ -869,9 +839,166 @@ int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, MemInfo
     return 0;
 }
 
+static Bool addThreadRegion(THREAD_REGIONS* regions, PVOID address, DWORD thread_id, THREAD_REGION_KIND kind)
+{
+    THREAD_REGION* new_entries;
+    size_t new_capacity;
+
+    if ( regions->count == regions->capacity )
+    {
+        new_capacity = ( regions->capacity == 0 ) ? 16 : regions->capacity * 2;
+        new_entries = (THREAD_REGION*) realloc(regions->entries, new_capacity * sizeof(THREAD_REGION));
+        if ( new_entries == NULL )
+            return false;
+        regions->entries = new_entries;
+        regions->capacity = new_capacity;
+    }
+
+    regions->entries[regions->count].address = address;
+    regions->entries[regions->count].thread_id = thread_id;
+    regions->entries[regions->count].kind = kind;
+    regions->count++;
+
+    return true;
+}
+
+/**
+ * Add the stack reservation of a thread.
+ * StackBase is the exclusive upper end, so the region just below it belongs to the stack.
+ * Its AllocationBase identifies the whole reservation (reserved part, guard page, committed part).
+ */
+static void addThreadStack(HANDLE process, THREAD_REGIONS* regions, ULONG_PTR stack_base, DWORD thread_id, THREAD_REGION_KIND kind)
+{
+    MEMORY_BASIC_INFORMATION stack_info;
+
+    if ( stack_base == 0 )
+        return;
+    if ( VirtualQueryEx(process, (PVOID) (stack_base - 1), &stack_info, sizeof(stack_info)) != sizeof(stack_info) )
+        return;
+
+    addThreadRegion(regions, stack_info.AllocationBase, thread_id, kind);
+}
+
+/**
+ * Collect TEB and stack locations of all threads of a process.
+ * Threads that can't be opened or queried are skipped.
+ */
+static void collectThreadRegions(HANDLE process, uint32_t pid, THREAD_REGIONS* regions)
+{
+    HANDLE snap = INVALID_HANDLE_VALUE;
+    HANDLE thread = NULL;
+    THREADENTRY32 te32;
+    HX_THREAD_BASIC_INFORMATION tbi;
+    NT_TIB tib;
+    BOOL target_is_wow64 = FALSE;
+    SIZE_T bytes_read = 0;
+    NtQueryInformationThreadFn query_thread;
+
+    query_thread = (NtQueryInformationThreadFn) GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationThread");
+    if ( query_thread == NULL )
+        return;
+
+#ifdef _WIN64
+    // a 32-bit hexter sees the TEB32 of a WOW64 thread directly, so only a 64-bit hexter needs the extra lookup
+    IsWow64Process(process, &target_is_wow64);
+#endif
+
+    if ( !openSnap(&snap, pid, TH32CS_SNAPTHREAD) )
+        return;
+
+    memset(&te32, 0, sizeof(te32));
+    te32.dwSize = sizeof(te32);
+
+    if ( Thread32First(snap, &te32) )
+    {
+        do
+        {
+            if ( te32.th32OwnerProcessID != pid )
+                continue;
+
+            thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, te32.th32ThreadID);
+            if ( thread == NULL )
+                continue;
+
+            memset(&tbi, 0, sizeof(tbi));
+            if ( query_thread(thread, HX_THREAD_BASIC_INFORMATION_CLASS, &tbi, sizeof(tbi), NULL) == 0 && tbi.TebBaseAddress != NULL )
+            {
+                addThreadRegion(regions, tbi.TebBaseAddress, te32.th32ThreadID, THREAD_REGION_KIND_TEB);
+
+                if ( ReadProcessMemory(process, tbi.TebBaseAddress, &tib, sizeof(tib), &bytes_read) )
+                    addThreadStack(process, regions, (ULONG_PTR) tib.StackBase, te32.th32ThreadID,
+                                   target_is_wow64 ? THREAD_REGION_KIND_STACK64 : THREAD_REGION_KIND_STACK);
+
+                if ( target_is_wow64 )
+                {
+                    NT_TIB32 tib32;
+                    PVOID teb32 = (uint8_t*) tbi.TebBaseAddress + WOW64_TEB32_OFFSET;
+
+                    if ( ReadProcessMemory(process, teb32, &tib32, sizeof(tib32), &bytes_read) )
+                        addThreadStack(process, regions, (ULONG_PTR) tib32.StackBase, te32.th32ThreadID, THREAD_REGION_KIND_STACK);
+                }
+            }
+
+            CloseHandle(thread);
+        }
+        while ( Thread32Next(snap, &te32) );
+    }
+
+    CloseHandle(snap);
+}
+
+static const char* getThreadRegionKindString(THREAD_REGION_KIND kind)
+{
+    switch ( kind )
+    {
+        case THREAD_REGION_KIND_TEB:
+            return "TEB";
+        case THREAD_REGION_KIND_STACK:
+            return "stack";
+        case THREAD_REGION_KIND_STACK64:
+            return "stack64";
+        default:
+            return "?";
+    }
+}
+
+/**
+ * Find the thread region a memory region belongs to.
+ * A TEB matches the region containing its address, a stack matches every region of its reservation.
+ *
+ * @return const THREAD_REGION* or NULL
+ */
+static const THREAD_REGION* findThreadRegion(const THREAD_REGIONS* regions, const MEMORY_BASIC_INFORMATION* info)
+{
+    size_t i;
+    const THREAD_REGION* entry;
+    uint8_t* region_start = (uint8_t*) info->BaseAddress;
+    uint8_t* region_end = region_start + info->RegionSize;
+
+    if ( regions == NULL || info->State == MEM_FREE )
+        return NULL;
+
+    for ( i = 0; i < regions->count; i++ )
+    {
+        entry = &regions->entries[i];
+        if ( entry->kind == THREAD_REGION_KIND_TEB )
+        {
+            if ( (uint8_t*) entry->address >= region_start && (uint8_t*) entry->address < region_end )
+                return entry;
+        }
+        else if ( entry->address == info->AllocationBase )
+        {
+            return entry;
+        }
+    }
+
+    return NULL;
+}
+
 /**
  * List process memory layout.
- * TODO: flag stack and heap regions by reading TEB / PEB
+ * Stack and TEB regions are labeled with their thread id.
+ * TODO: flag heap regions by reading the PEB / heap list
  * 
  * @param pid 
  * @return 
@@ -880,10 +1007,13 @@ Bool listProcessMemory(uint32_t pid)
 {
     HANDLE process = NULL;
     MEMORY_BASIC_INFORMATION info;
+    THREAD_REGIONS thread_regions = { NULL, 0, 0 };
     int w_rs = (sizeof(size_t) * 2) + 2;
 
     if ( !openProcess(&process, pid) )
         return false;
+
+    collectThreadRegions(process, pid, &thread_regions);
 
     hStdout = GetStdHandle(STD_OUTPUT_HANDLE);
     GetConsoleScreenBufferInfo(hStdout, &csbiInfo);
@@ -892,13 +1022,15 @@ Bool listProcessMemory(uint32_t pid)
     printf("%-*s | %-*s | %*s | %-9s | %-11s | %-18s | %-18s | %s [| %s]\n",
            w_rs, "Address", w_rs, "Base", w_rs, "Size", "State", "Type", "Protect", "AllocationProtect", "Name", "info");
     printf("----------------------------------------------------------------------------------------------------------------------------------------\n");
-    iterateProcessMemory(process, &info, &printMemoryInfo);
+    iterateProcessMemory(process, &info, &printMemoryInfo, &thread_regions);
     printf("\n");
 
+    free(thread_regions.entries);
+    CloseHandle(process);
     return true;
 }
 
-int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info)
+int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info, void* ctx)
 {
 //    size_t usage = 0;
     char f_path[PATH_MAX+1];
@@ -907,7 +1039,8 @@ int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info)
     const char* SEPARATOR = " | ";
     int guard = 0, nocache = 0;
     int w_rs = sizeof(size_t) * 2;
-
+    const THREAD_REGION* thread_region = NULL;
+    
     if ( !isAccessibleRegion(info) )
         SetConsoleTextAttribute(hStdout, FOREGROUND_INTENSITY);
 
@@ -922,9 +1055,9 @@ int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info)
 
     guard = 0;
     nocache = 0;
-    if ( info->AllocationProtect & PAGE_NOCACHE )
+    if ( info->Protect & PAGE_NOCACHE )
         nocache = 1;
-    if ( info->AllocationProtect & PAGE_GUARD )
+    if ( info->Protect & PAGE_GUARD )
         guard = 1;
 
     if ( isKnownProtection(info->Protect) )
@@ -938,15 +1071,20 @@ int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info)
     else
         printf("0x%-16lx%s", info->AllocationProtect, SEPARATOR);
     
-    memset(f_path, 0, MAX_PATH);
-//    if ( GetModuleBaseNameA(process, info->AllocationBase, f_path, f_path_size) )
+    memset(f_path, 0, sizeof(f_path));
     if ( GetMappedFileNameA(process, info->AllocationBase, f_path, f_path_size) )
     {
         f_path[PATH_MAX] = 0;
         getFileNameL(f_path, &file_name);
         printf("%s", file_name);
     }
-
+    else
+    {
+        thread_region = findThreadRegion((const THREAD_REGIONS*) ctx, info);
+        if ( thread_region != NULL )
+            printf("[%s 0x%lx]", getThreadRegionKindString(thread_region->kind), thread_region->thread_id);
+    }
+    
     if ( guard )
         printf("%sguard page", SEPARATOR);
     if ( nocache )
@@ -1133,6 +1271,8 @@ Bool getProcessHeapListSnapshot(HANDLE* hHeapSnap, HEAPLIST32* hl, DWORD pid)
     if( !Heap32ListFirst((*hHeapSnap), hl) )
     {
         printf("ERROR (0x%lx): Cannot list first heap.\n", GetLastError());
+        CloseHandle(*hHeapSnap);
+        *hHeapSnap = INVALID_HANDLE_VALUE;
         return false;
     }
     return true;
@@ -1140,7 +1280,7 @@ Bool getProcessHeapListSnapshot(HANDLE* hHeapSnap, HEAPLIST32* hl, DWORD pid)
 
 void listProcessHeapBlocks(uint32_t pid, ULONG_PTR base)
 {
-    uint32_t heap_size = 0;
+    uint64_t heap_size = 0;
     HEAPENTRY32 he;
     ZeroMemory(&he, sizeof(HEAPENTRY32));
     he.dwSize = sizeof(HEAPENTRY32);
@@ -1152,23 +1292,211 @@ void listProcessHeapBlocks(uint32_t pid, ULONG_PTR base)
             ptr_c_size+1, "Handle", ptr_c_size + 2, "Address", "BlockSize", "Flags", "#locks", "Resvd", "processId", "HeapId");
         do
         {
-            heap_size += (uint32_t)he.dwBlockSize;
+            heap_size += he.dwBlockSize;
             printf(" - 0x%p | 0x%0*zx | %#9zx | %8s |  %5lu |  %4lu |  %#8lx | 0x%zx \n",
                    he.hHandle, ptr_c_size, he.dwAddress, he.dwBlockSize, getHEFlagString(he.dwFlags), he.dwLockCount, he.dwResvd,
                    he.th32ProcessID, he.th32HeapID);
 
             he.dwSize = sizeof(HEAPENTRY32);
         } while ( Heap32Next(&he) );
-        printf(" - - heap_size: 0x%x (%u)\n\n", heap_size, heap_size);
+        printf(" - - heap_size: 0x%llx (%llu)\n\n", heap_size, heap_size);
     }
 }
 
-BOOL stackTrace(uint32_t pid)
+#define MAX_STACK_FRAMES (64)
+
+static void printStackFrame(HANDLE process, DWORD frame_nr, DWORD64 address)
 {
-    HANDLE process;
+    ULONG64 symbol_buffer[(sizeof(SYMBOL_INFO) + MAX_SYM_NAME * sizeof(CHAR) + sizeof(ULONG64) - 1) / sizeof(ULONG64)];
+    SYMBOL_INFO* symbol = (SYMBOL_INFO*) symbol_buffer;
+    IMAGEHLP_MODULE64 module_info;
+    DWORD64 symbol_displacement = 0;
+    const char* module_name = "?";
+
+    memset(symbol_buffer, 0, sizeof(symbol_buffer));
+    symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+    symbol->MaxNameLen = MAX_SYM_NAME;
+
+    memset(&module_info, 0, sizeof(module_info));
+    module_info.SizeOfStruct = sizeof(module_info);
+    if ( SymGetModuleInfo64(process, address, &module_info) )
+        module_name = module_info.ModuleName;
+
+    if ( SymFromAddr(process, address, &symbol_displacement, symbol) )
+        printf("  #%2lu 0x%016llx %s!%s+0x%llx\n", frame_nr, address, module_name, symbol->Name, symbol_displacement);
+    else
+        printf("  #%2lu 0x%016llx %s+0x%llx\n", frame_nr, address, module_name, address - module_info.BaseOfImage);
+}
+
+static void walkThreadStack(HANDLE process, HANDLE thread, BOOL use_wow64)
+{
+    STACKFRAME64 frame;
+    CONTEXT context;
+#ifdef _WIN64
+    WOW64_CONTEXT wow64_context;
+#endif
+    PVOID context_record = NULL;
+    DWORD machine = 0;
+    DWORD frame_nr;
+
+    memset(&frame, 0, sizeof(frame));
+
+#ifdef _WIN64
+    if ( use_wow64 )
+    {
+        memset(&wow64_context, 0, sizeof(wow64_context));
+        wow64_context.ContextFlags = WOW64_CONTEXT_FULL;
+        if ( !Wow64GetThreadContext(thread, &wow64_context) )
+        {
+            printf("  ERROR (0x%lx): Wow64GetThreadContext\n", GetLastError());
+            return;
+        }
+        machine = IMAGE_FILE_MACHINE_I386;
+        frame.AddrPC.Offset = wow64_context.Eip;
+        frame.AddrFrame.Offset = wow64_context.Ebp;
+        frame.AddrStack.Offset = wow64_context.Esp;
+        context_record = &wow64_context;
+    }
+    else
+#else
+    (void) use_wow64;
+#endif
+    {
+        memset(&context, 0, sizeof(context));
+        context.ContextFlags = CONTEXT_FULL;
+        if ( !GetThreadContext(thread, &context) )
+        {
+            printf("  ERROR (0x%lx): GetThreadContext\n", GetLastError());
+            return;
+        }
+#if defined(_M_X64)
+        machine = IMAGE_FILE_MACHINE_AMD64;
+        frame.AddrPC.Offset = context.Rip;
+        frame.AddrFrame.Offset = context.Rbp;
+        frame.AddrStack.Offset = context.Rsp;
+#elif defined(_M_IX86)
+        machine = IMAGE_FILE_MACHINE_I386;
+        frame.AddrPC.Offset = context.Eip;
+        frame.AddrFrame.Offset = context.Ebp;
+        frame.AddrStack.Offset = context.Esp;
+#elif defined(_M_ARM64)
+        machine = IMAGE_FILE_MACHINE_ARM64;
+        frame.AddrPC.Offset = context.Pc;
+        frame.AddrFrame.Offset = context.Fp;
+        frame.AddrStack.Offset = context.Sp;
+#else
+#error "stackTrace: unsupported architecture"
+#endif
+        context_record = &context;
+    }
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Mode = AddrModeFlat;
+
+    for ( frame_nr = 0; frame_nr < MAX_STACK_FRAMES; frame_nr++ )
+    {
+        if ( !StackWalk64(machine, process, thread, &frame, context_record, NULL,
+                          SymFunctionTableAccess64, SymGetModuleBase64, NULL) )
+            break;
+        if ( frame.AddrPC.Offset == 0 )
+            break;
+        printStackFrame(process, frame_nr, frame.AddrPC.Offset);
+    }
+}
+
+Bool listProcessStackTrace(uint32_t pid)
+{
+    HANDLE process = NULL;
+    HANDLE snap = INVALID_HANDLE_VALUE;
+    HANDLE thread = NULL;
+    THREADENTRY32 te32;
+    BOOL target_is_wow64 = FALSE;
+    BOOL use_wow64 = FALSE;
+    DWORD suspend_count;
+
+    if ( pid == GetCurrentProcessId() )
+    {
+        printf("ERROR: Can't trace own process.\n");
+        return FALSE;
+    }
 
     if ( !openProcess(&process, pid) )
         return FALSE;
+
+    IsWow64Process(process, &target_is_wow64);
+#ifdef _WIN64
+    use_wow64 = target_is_wow64;
+#else
+    {
+        BOOL self_is_wow64 = FALSE;
+        IsWow64Process(GetCurrentProcess(), &self_is_wow64);
+        if ( self_is_wow64 && !target_is_wow64 )
+        {
+            printf("ERROR: A 32-bit hexter can't trace a 64-bit process.\n");
+            CloseHandle(process);
+            return FALSE;
+        }
+    }
+#endif
+
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    if ( !SymInitialize(process, NULL, TRUE) )
+    {
+        printf("ERROR (0x%lx): SymInitialize\n", GetLastError());
+        CloseHandle(process);
+        return FALSE;
+    }
+
+    if ( !openSnap(&snap, pid, TH32CS_SNAPTHREAD) )
+    {
+        SymCleanup(process);
+        CloseHandle(process);
+        return FALSE;
+    }
+
+    memset(&te32, 0, sizeof(te32));
+    te32.dwSize = sizeof(te32);
+
+    if ( Thread32First(snap, &te32) )
+    {
+        do
+        {
+            if ( te32.th32OwnerProcessID != pid )
+                continue;
+
+            printf("Thread 0x%lx:\n", te32.th32ThreadID);
+
+            thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, te32.th32ThreadID);
+            if ( thread == NULL )
+            {
+                printf("  ERROR (0x%lx): OpenThread\n", GetLastError());
+                continue;
+            }
+
+#ifdef _WIN64
+            suspend_count = use_wow64 ? Wow64SuspendThread(thread) : SuspendThread(thread);
+#else
+            suspend_count = SuspendThread(thread);
+#endif
+            if ( suspend_count == (DWORD) -1 )
+            {
+                printf("  ERROR (0x%lx): SuspendThread\n", GetLastError());
+            }
+            else
+            {
+                walkThreadStack(process, thread, use_wow64);
+                ResumeThread(thread);
+            }
+
+            CloseHandle(thread);
+            printf("\n");
+        }
+        while ( Thread32Next(snap, &te32) );
+    }
+
+    CloseHandle(snap);
+    SymCleanup(process);
+    CloseHandle(process);
 
     return TRUE;
 }
@@ -1235,7 +1563,9 @@ void printRunningProcessInfo(PROCESSENTRY32* pe32)
     HANDLE process;
     DWORD priorityClass = 0;
     Bool readable = false;
-    process = OpenProcess(PROCESS_ALL_ACCESS, FALSE, (*pe32).th32ProcessID);
+    uint32_t access = PROCESS_VM_READ | PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION;
+    // uint32_t access = PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION;
+    process = OpenProcess(access, FALSE, (*pe32).th32ProcessID);
     if ( process )
     {
         priorityClass = GetPriorityClass(process);
@@ -1244,10 +1574,8 @@ void printRunningProcessInfo(PROCESSENTRY32* pe32)
         CloseHandle(process);
         readable = true;
     }
-//        else
-//            printf("ERROR: OpenProcess\n");
 
-    if (!readable)
+    if ( !readable )
     {
         SetConsoleTextAttribute(hStdout, FOREGROUND_INTENSITY);
     }

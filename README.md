@@ -9,7 +9,7 @@ Compiles and runs under
 
 
 ## VERSION
-1.11.6  
+1.12.0  
 Last changed: 11.12.2026
 
 
@@ -124,6 +124,7 @@ Optional Parameters:
    * -lpx List entire process memory layout.
    * -lpm List all process modules.
    * -lpt List all process threads.
+   * -lpst List process stack trace.
    * -lph List all process heaps.
    * -lphb List all process heaps and its blocks.
    * -lrp List all running processes. Pass any pid or 0 to get it running.

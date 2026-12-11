@@ -75,7 +75,7 @@
   <ItemDefinitionGroup>
     <Link>
       <AdditionalOptions>/GUARD:cf %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalDependencies>%(AdditionalDependencies);ntdll.lib;</AdditionalDependencies>
+      <AdditionalDependencies>%(AdditionalDependencies);ntdll.lib;dbghelp.lib;</AdditionalDependencies>
     </Link>
     <ClCompile>
       <TreatWarningAsError>false</TreatWarningAsError>

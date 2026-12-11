@@ -16,7 +16,13 @@ static uint16_t* g_failure = NULL;
 
 int Finder_initFailure(const uint8_t* needle, uint32_t needle_ln, uint16_t** failure)
 {
-//	int i = 0;
+    if ( needle == NULL || needle_ln == 0 || needle_ln > FINDER_MAX_NEEDLE_LN )
+    {
+        EPrint("Needle length 0x%x not in [0x1, 0x%x]!\n", needle_ln, FINDER_MAX_NEEDLE_LN);
+        return -1;
+    }
+    if ( failure == NULL )
+        Finder_cleanUp();
 
     uint16_t* f = (uint16_t*) calloc(needle_ln, sizeof(uint16_t));
     if ( !f )
@@ -166,16 +172,13 @@ size_t findNeedleInFP(const uint8_t* needle, uint32_t needle_ln, size_t offset, 
  * @param buf uint8_t* haystack buffer to find the needle in
  * @param j
  * @param n
- * @return	size_t the last search offset in the block.
+ * @return	size_t returns n if no match, otherwise the index of the last byte of the match.
  */
 size_t findNeedleInBlock(const uint8_t* needle, uint32_t needle_ln, const uint8_t* buf, size_t* j, size_t n)
 {
     size_t buf_i;
     size_t needle_i = *j;
     
-    // if ( n < needle_ln )
-    //     return 
-
     for ( buf_i = 0; buf_i < n; buf_i++ )
     {
         while ( needle_i > 0 && needle[needle_i] != buf[buf_i] )
@@ -187,8 +190,6 @@ size_t findNeedleInBlock(const uint8_t* needle, uint32_t needle_ln, const uint8_
             needle_i++;
         }
         if ( needle_i == needle_ln )
-            break;
-        if ( needle_i == 0 && buf_i > n - needle_ln )
             break;
     }
     
