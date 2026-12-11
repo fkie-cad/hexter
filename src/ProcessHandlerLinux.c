@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 
 #include "ProcessHandlerLinux.h"
 #include "utils/Converter.h"
@@ -38,63 +39,17 @@ typedef struct ProcMapsEntry
  */
 typedef struct ProcStat
 {
-//	uint32_t pid; // The process ID.
-//	char comm[16];  // The filename of the executable, in parentheses. This is visible whether or not the executable is swapped out.
     char state; // process state: R  Running, S  Sleeping in an interruptable wait, D  Waiting in uninterruptable disk sleep, Z  Zombie, T  Stopped, t  Tracing stop , W  Paging, X  Dead, x  Dead, K  Wakekill, W  Waking, P  Parked
     uint32_t ppid; // The PID of the parent of this process.
-//	uint32_t pgrp; // The process group ID of the process.
-//	int session; // %d The session ID of the process.
-//	int tty_nr; // %d The controlling terminal of the process.  (The minor device number is contained in the combination of bits 31 to 20 and 7 to 0; the major device number is in bits 15 to 8.)
-//	int tpgid; // %d The ID of the foreground process group of the controlling terminal of the process.
     uint32_t flags; // %u The kernel flags word of the process.  For bit meanings, see the PF_* defines in the Linux kernel source file include/linux/sched.h. Details depend on the kernel version.The format for this field was %lu before Linux 2.6.
-//	uint32_t minflt; // %lu The number of minor faults the process has made which have not required loading a memory page from disk.
-//	uint32_t cminflt; // %lu The number of minor faults that the process's waited-for children have made.
-//	uint32_t majflt; // %lu The number of major faults the process has made which have required loading a memory page from disk.
-//	uint32_t cmajflt; // %lu The number of major faults that the process's waited-for children have made.
-//	uint32_t utime; // %lu Amount of time that this process has been scheduled in user mode, measured in clock ticks (divide by sysconf(_SC_CLK_TCK)). This includes guest time, guest_time (time spent running a virtual CPU, see below), so that applications that are not aware of the guest time field do not lose that time from their calculations.
-//	uint32_t stime; // %lu Amount of time that this process has been scheduled in kernel mode, measured in clock ticks (divide by sysconf(_SC_CLK_TCK)).
-//	int32_t cutime; // %ld Amount of time that this process's waited for children have been scheduled in user mode, measured in clock ticks (divide by sysconf(_SC_CLK_TCK)).  (See also times(2).)  This includes guest time, cguest_time (time spent running a virtual CPU, see below).
-//	int32_t cstime; // %ld Amount of time that this process's waited for children have been scheduled in kernel mode, measured in clock ticks (divide by sysconf(_SC_CLK_TCK)).
-//	int32_t priority; // %ld (Explanation for Linux 2.6) For processes running a real-time scheduling policy (policy below; see sched_setscheduler(2)), this is the negated scheduling priority, minus one; that is, a number in the range -2 to -100, corresponding to real-time priorities 1 to 99.  For processes running under a non-real-time scheduling policy, this is the raw nice value (setpriority(2)) as represented in the kernel. The kernel stores nice values as numbers in the range 0 (high) to 39 (low), corresponding to the user-visible nice range of -20 to 19. Before Linux 2.6, this was a scaled value based on the scheduler weighting given to this process.
-//	int32_t nice; // %ld The nice value (see setpriorityint32_t), a value in the range 19 (low priority) to -20 (high priority).
     int32_t num_threads; // %ld Number of threads in this process (since Linux 2.6). Before kernel 2.6, this field was hard coded to 0 as a placeholder for an earlier removed field.
-//	int32_t itrealvalue; // %ld The time in jiffies before the next SIGALRM is sent to the process due to an interval timer.  Since kernel 2.6.17, this field is no longer maintained, and is hard coded as 0.
-//	uint64_t starttime; // %llu The time the process started after system boot. In kernels before Linux 2.6, this value was expressed in jiffies.  Since Linux 2.6, the value is expressed in clock ticks (divide by sysconf(_SC_CLK_TCK)). The format for this field was %lu before Linux 2.6.
     uint64_t vsize; // %lu Virtual memory size in bytes.
     int32_t rss; // %ld Resident Set Size: number of pages the process has in real memory.  This is just the pages which count toward text, data, or stack space.  This does not include pages which have not been demand-loaded in, or which are swapped out.
-//	uint32_t rsslim; // %lu Current soft limit in bytes on the rss of the process; see the description of RLIMIT_RSS in getrlimituint32_t.
-//	uint32_t startcode; // %lu  [PT] The address above which program text can run.
-//	uint32_t endcode; // %lu  [PT] The address below which program text can run.
-//	uint32_t startstack; // %lu  [PT]	The address of the start (i.e., bottom) of the stack.
-    uint32_t kstkesp; // %lu  [PT] The current value of ESP (stack pointer), as found in the kernel stack page for the process.
-    uint32_t kstkeip; // %lu  [PT] The current EIP (instruction pointer).
-//	uint32_t signal; // %lu The bitmap of pending signals, displayed as a decimal number.  Obsolete, because it does not provide information on real-time signals; use /proc/[pid]/status instead.
-//	uint32_t blocked; // %lu The bitmap of blocked signals, displayed as a decimal number.  Obsolete, because it does not provide information on real-time signals; use /proc/[pid]/status instead.
-//	uint32_t sigignore; // %lu The bitmap of ignored signals, displayed as a decimal number.  Obsolete, because it does not provide information on real-time signals; use /proc/[pid]/status instead.
-//	uint32_t sigcatch; // %lu The bitmap of caught signals, displayed as a decimal number.  Obsolete, because it does not provide information on real-time signals; use /proc/[pid]/status instead.
-//	uint32_t wchan; // %lu  [PT] This is the "channel" in which the process is waiting.  It is the address of a location in the kernel where the process is sleeping.  The corresponding symbolic name can be found in /proc/[pid]/wchan.
-//	uint32_t nswap; // %lu Number of pages swapped (not maintained).
-//	uint32_t cnswap; // %lu Cumulative nswap for child processes (not maintained).
-//	int exit_signal; // %d  (since Linux 2.1.22) Signal to be sent to parent when we die.
-//	int processor; // %d  (since Linux 2.2.8) CPU number last executed on.
-//	uint16_t rt_priority; // %u  (since Linux 2.5.19) Real-time scheduling priority, a number in the range 1 to 99 for processes scheduled under a real-time policy, or 0, for non-real-time processes (see sched_setscheduler(2)).
-//	uint16_t policy; // %u  (since Linux 2.5.19) Scheduling policy (see sched_setscheduler(2)). Decode using the SCHED_* constants in linux/sched.h. The format for this field was %lu before Linux 2.6.22.
-//	uint64_t delayacct_blkio_ticks; // %llu  (since Linux 2.6.18) Aggregated block I/O delays, measured in clock ticks (centiseconds).
-//	uint32_t guest_time; // %lu Guest time of the process (time spent running a virtual CPU for a guest operating system), measured in clock ticks (divide by sysconf(_SC_CLK_TCK)).
-//	int32_t cguest_time; // %ld Guest time of the process's children, measured in clock ticks (divide by sysconf(_SC_CLK_TCK)).
-    uint32_t start_data; // %lu [PT] Address above which program initialized and uninitialized (BSS) data are placed.
-    uint32_t end_data; // %lu [PT] Address below which program initialized and uninitialized (BSS) data are placed.
-    uint32_t start_brk; // %lu [PT] Address above which program heap can be expanded with brk(2).
-    uint32_t arg_start; // %lu [PT] Address above which program command-line arguments (argv) are placed.
-//	uint32_t arg_end; // %lu [PT]	Address below program command-line arguments (argv)	are placed.
-//	uint32_t env_start; // %lu [PT] Address above which program environment is placed.
-//	uint32_t env_end; // %lu [PT]	Address below which program environment is placed.
-//	int exit_code; // %d [PT]The thread's exit status in the form reported by waitpid(2).
 } ProcStat;
 
 typedef int (*MapsInfoCallback)(ProcMapsEntry* entry, uint64_t last_module_inode, size_t line_nr);
 
-static Bool fopenProcessFile(uint32_t pid, FILE **fp, char *type, const char* mode);
+static Bool fopenProcessFile(uint32_t pid, FILE **fp, const char *type, const char* mode);
 static Bool fopenProcessMemory(uint32_t pid, FILE **fp, const char* mode);
 static Bool fopenProcessMaps(uint32_t pid, FILE **fp);
 
@@ -104,40 +59,36 @@ static void printProcessMemoryTableHeader();
 static int printProcMapEntry(ProcMapsEntry* entry, uint64_t last_module_inode, size_t line_nr);
 
 static Bool parseProcessMaps(uint32_t pid, MapsInfoCallback cb);
-static void printProcessModulesTableHeader(const uint8_t map_entry_col_width[6]);
+static void printProcessModulesTableHeader();
 static int printProcModule(ProcMapsEntry* entry, size_t module_nr);
 
 static void printProcessHeapsTableHeader();
 static int printProcessHeap(ProcMapsEntry* entry, uint64_t last_module_inode, size_t module_nr);
 
 static Bool getProcName(uint32_t pid, char* name, size_t name_size);
+static Bool getProcComm(uint32_t pid, char* name, size_t name_size);
+static Bool getProcExePath(uint32_t pid, char* path, size_t path_size);
 static Bool getProcStat(uint32_t pid, ProcStat* proc_stat);
-char* getStateString(char c);
+static const char* getStateString(char c);
 
 static Bool isModule(ProcMapsEntry* entry);
+static Bool isSameFile(const ProcMapsEntry* a, const ProcMapsEntry* b);
 static Bool isReadableRegion(ProcMapsEntry *entry);
 
 static Bool addressIsInRegionRange(uint64_t address, uint64_t base, uint64_t size);
-// static void setModuleEndAddress(ProcMapsEntry *entry, FILE *fp);
-// static uint64_t getModuleEndAddress(ProcMapsEntry *module, FILE* fp);
-//static Bool keepLengthInModule(ProcMapsEntry *entry, uint64_t start, uint64_t *g_print_flags.block_length);
 
 static void printRegionInfo(ProcMapsEntry* entry, const char* file_name);
 static Bool skipQuittedModuleRegions(ProcMapsEntry* entry, int print_s, uint64_t printed_module_base);
 static Bool reachedNextModule(uint64_t printed_module_base, uint64_t entry_base);
-static Bool queryNextRegion(FILE* fp, ProcMapsEntry* entry);
-static int printRegionProcessMemory(uint32_t pid, uint64_t base_addr, uint64_t base_off, uint64_t size, uint64_t found, int print_s, FIND_CFG *find_cfg);
-static uint64_t findNeedleInProcessMemoryBlock(uint32_t pid, uint64_t base_addr, uint64_t base_size, uint64_t offset, FIND_CFG *find_cfg);
+static Bool queryNextRegion(FILE* fp, ProcMapsEntry* entry, char** line, size_t* line_size);
+static int printRegionProcessMemory(FILE* fp, uint64_t base_addr, uint64_t base_off, uint64_t size, uint64_t found, int print_s, FIND_CFG *find_cfg);
+static uint64_t findNeedleInProcessMemoryBlock(FILE* mem_fp, uint64_t base_addr, uint64_t base_size, uint64_t offset, FIND_CFG *find_cfg);
 
 static int filter(const struct dirent *dir);
 static void processdir(const struct dirent *dir);
 
-static const uint8_t map_entry_col_width[6] = { 16, 5, 8, 5, 8, 8 };
-// #define LINE_BUFFER_SPACE 513
-// static const uint16_t line_size = 512;
+static const uint8_t g_map_entry_col_width[6] = { 16, 5, 8, 5, 8, 8 };
 
-//static uint8_t* p_needle = NULL;
-//static uint32_t p_needle_ln;
 static int errsv = 0;
 
 /**
@@ -145,23 +96,19 @@ static int errsv = 0;
  *
  * @param	pid uint32_t the fp id
  * @param	fp FILE** the file descriptor
- * @param	tpye char* the proc file to open
- * @param	flag int the access flag: O_RDONLY, O_RDWR, O_WRONLY
+ * @param	type const char* the proc file to open
+ * @param	mode const char* open file mode
  */
-Bool fopenProcessFile(uint32_t pid, FILE **fp, char *type, const char* mode)
+Bool fopenProcessFile(uint32_t pid, FILE **fp, const char *type, const char* mode)
 {
     char file[64];
-    sprintf(file, "/proc/%u/%s", pid, type);
-    file[63] = 0;
+    snprintf(file, sizeof(file), "/proc/%u/%s", pid, type);
 
     errno = 0;
     *fp = fopen(file, mode);
     errsv = errno;
 
-    if ( !(*fp) )
-        return false;
-
-    return true;
+    return *fp != NULL;
 }
 
 /**
@@ -203,7 +150,7 @@ Bool parseProcessMaps(uint32_t pid, MapsInfoCallback cb)
 
     if ( !fopenProcessMaps(pid, &fp) )
     {
-        printf("ERROR (%x): Could not open process maps %u.\n", errsv, pid);
+        EPrint("Could not open process maps %u! (0x%x : %s)\n", pid, errsv, strerror(errsv));
         return false;
     }
     while ( ( len = getline(&line, &line_size, fp) ) != -1 )
@@ -228,59 +175,32 @@ Bool parseProcessMaps(uint32_t pid, MapsInfoCallback cb)
 
 Bool parseProcMapsLine(char* line, ProcMapsEntry* entry)
 {
-    const uint16_t bucket_max = 8;
-    uint16_t bucket_ln = 0;
-    char* bucket[8];
-
-    const uint8_t from_to_max = 2;
-    uint8_t from_to_ln = 0;
-    char* from_to[2];
-
-    int s;
-    uint64_t address, size;
-
-    bucket_ln = split(line, " \n", bucket, bucket_max);
-
-    if ( bucket_ln < 5 )
+    uint64_t start, end;
+    int path_pos = 0;
+    int n;
+    size_t ln;
+    char perms[5], dev[16];
+    uint64_t offset, inode;
+    
+    // format: start-end perms offset dev inode [pathname]
+    n = sscanf(line, "%lx-%lx %4s %lx %15s %lu %n",
+               &start, &end, perms, &offset, dev, &inode, &path_pos);
+    if ( n < 6 || end < start )
         return false;
+    
+    memcpy(entry->perms, perms, sizeof(entry->perms));
+    memcpy(entry->dev, dev, sizeof(entry->dev));
+    entry->offset = offset;
+    entry->inode = inode;
+    entry->address = start;
+    entry->base = start;
+    entry->size = end - start;
 
-    from_to_ln = split(bucket[0], "-", from_to, from_to_max);
-    if ( from_to_ln != 2 )
-        return false;
-
-    s = parseUint64(from_to[0], &address, 16);
-    if ( s != 0 )
-        return false;
-
-    s = parseUint64(from_to[1], &size, 16);
-    if ( s != 0 )
-        return false;
-    size = size - address;
-
-    entry->address = address;
-    entry->base = address;
-    entry->size = size;
-//	memset(entry->perms, 0, 5);
-    strncpy(entry->perms, bucket[1], 4);
-    s = parseUint64(bucket[2], &entry->offset, 16);
-    if ( s != 0 )
-        return false;
-
-    strncpy(entry->dev, bucket[3], sizeof(entry->dev) - 1);
-    s = parseUint64(bucket[4], &entry->inode, 10);
-    if ( s != 0 )
-        return false;
-
-    if ( bucket_ln >= 6 )
-    {
-        strncpy(entry->pathname, bucket[5], 1023);
-    }
-    else
-        entry->pathname[0] = 0;
-
-    entry->perms[4] = 0;
-    entry->dev[sizeof(entry->dev) - 1] = 0;
-    entry->pathname[1023] = 0;
+    // pathname is the rest of the line, may contain spaces
+    snprintf(entry->pathname, sizeof(entry->pathname), "%s", (path_pos > 0) ? &line[path_pos] : "");
+    ln = strlen(entry->pathname);
+    if ( ln > 0 && entry->pathname[ln-1] == '\n' )
+        entry->pathname[ln-1] = 0;
 
     return true;
 }
@@ -308,7 +228,7 @@ uint8_t makeStartHitAccessableMemory(uint32_t pid, uint64_t *start)
 
     if ( !fopenProcessMaps(pid, &fp) )
     {
-        EPrint("Could not open process maps %u! (0x%x)\n", pid, errsv);
+        EPrint("Could not open process maps %u! (0x%x : %s)\n", pid, errsv, strerror(errsv));
         goto clean;
     }
 
@@ -358,6 +278,7 @@ clean:
     return res;
 }
 
+static
 Bool isReadableRegion(ProcMapsEntry *entry)
 {
     return entry->perms[0] == 'r';
@@ -369,56 +290,6 @@ Bool addressIsInRegionRange(uint64_t address, uint64_t base, uint64_t size)
     return base <= address && address < end;
 }
 
-// void setModuleEndAddress(ProcMapsEntry *entry, FILE *fp)
-// {
-//     uint64_t end_address = getModuleEndAddress(&*entry, fp);
-//     entry->size = end_address - entry->address;
-// }
-
-// uint64_t getModuleEndAddress(ProcMapsEntry *module, FILE* fp)
-// {
-//     char *line = NULL;
-//     size_t line_size = 0;
-//     ssize_t len = 0;
-//     ProcMapsEntry entry;
-//     memset(&entry, 0, sizeof(entry));
-//     uint64_t end_address = module->address + module->size;
-// 
-//     while ( ( len = getline(&line, &line_size, fp) ) != -1 )
-//     {
-//         if ( !parseProcMapsLine(line, &entry) )
-//             break;
-// 
-//         // possible breaks in module
-//         if ( entry.pathname[0] == 0 || entry.inode == 0 )
-//             continue;
-//         if ( entry.pathname[0] == '[' )
-//             break;
-// 
-//         if ( entry.inode == module->inode )
-//             end_address = entry.address + entry.size;
-//         else
-//             break;
-//     }
-// 
-//     if ( line )
-//         free(line);
-//     
-//     return end_address;
-// }
-
-//Bool keepLengthInModule(ProcMapsEntry *entry, uint64_t start, uint64_t *g_print_flags.block_length)
-//{
-//	uint64_t base_off = start - entry->address;
-//	if ( base_off + *g_print_flags.block_length > entry->size )
-//	{
-//		printf("Info: Length 0x%lx does not fit in region!\nSetting it to 0x%lx!\n", *g_print_flags.block_length, entry->size - base_off);
-//		*g_print_flags.block_length = entry->size - base_off;
-//		return true;
-//	}
-//	return false;
-//}
-
 /**
  * Actually gets the size of the main program process.
  */
@@ -427,56 +298,50 @@ uint64_t getSizeOfProcess(uint32_t pid)
     FILE *fp = NULL;
     char *line = NULL;
     size_t line_size = 0;
-    ssize_t len = 0;
-    char proc_name[513] = {0};
-
+    char exe_path[PATH_MAX] = {0};
     ProcMapsEntry entry;
+    ProcMapsEntry first;
+    uint64_t end_address = 0;
+    Bool started = false;
+
     memset(&entry, 0, sizeof(entry));
-    ProcMapsEntry last_entry;
-    memset(&last_entry, 0, sizeof(last_entry));
-    uint64_t start_address = 0;
+    memset(&first, 0, sizeof(first));
 
-    char* module_name = NULL;
-    Bool proc_module_started = false;
-
-    if ( !getProcName(pid, proc_name, 512) )
+    if ( !getProcExePath(pid, exe_path, sizeof(exe_path)) )
+    {
+        EPrint("Could not resolve /proc/%u/exe: %s\n", pid, strerror(errsv));
         return 0;
+    }
 
     if ( !fopenProcessMaps(pid, &fp) )
     {
-        printf("ERROR (%x): Could not open process maps %u.\n", errsv, pid);
+        EPrint("Could not open /proc/%u/maps: %s\n", pid, strerror(errsv));
         return 0;
     }
-    while ( ( len = getline(&line, &line_size, fp) ) != -1 )
+
+    while ( getline(&line, &line_size, fp) != -1 )
     {
         if ( !parseProcMapsLine(line, &entry) )
             break;
 
-        if ( entry.pathname[0] == 0 )
-            continue;
-
-        getFileNameL(entry.pathname, &module_name);
-
-        if ( strcmp(module_name, proc_name) != 0 )
+        if ( !started )
         {
-            if ( proc_module_started )
-                break;
-            else
+            if ( strcmp(entry.pathname, exe_path) != 0 )
                 continue;
+            memcpy(&first, &entry, sizeof(entry));
+            started = true;
         }
-        if ( !proc_module_started )
-            start_address = entry.address;
-        proc_module_started = true;
-//		memset(&last_entry, 0, sizeof(last_entry));
-        memcpy(&last_entry, &entry, sizeof(entry));
+        else if ( !isSameFile(&entry, &first) )
+        {
+            break;
+        }
+        end_address = entry.address + entry.size;
     }
 
-    if ( line )
-        free(line);
-    if ( fp )
-        fclose(fp);
+    free(line);
+    fclose(fp);
 
-    return last_entry.address + last_entry.size - start_address;
+    return started ? end_address - first.address : 0;
 }
 
 /**
@@ -498,7 +363,6 @@ Bool getProcName(uint32_t pid, char* name, size_t name_size)
     // -r--r--r-- ... cmdline
     if ( !fopenProcessFile(pid, &fp, "cmdline", "r") )
     {
-        printf("ERROR (%x): failed to open /proc/%u/cmdline\n", errsv, pid);
         res = false;
         goto clean;
     }
@@ -529,6 +393,50 @@ clean:
 }
 
 /**
+ * Read /proc/pid/comm (max 15 chars, always present, also for kernel threads/zombies).
+ */
+static Bool getProcComm(uint32_t pid, char* name, size_t name_size)
+{
+    FILE* fp = NULL;
+    size_t ln;
+
+    if ( !fopenProcessFile(pid, &fp, "comm", "r") )
+        return false;
+    if ( !fgets(name, (int)name_size, fp) )
+    {
+        fclose(fp);
+        return false;
+    }
+    fclose(fp);
+
+    ln = strlen(name);
+    if ( ln > 0 && name[ln-1] == '\n' )
+        name[ln-1] = 0;
+    return true;
+}
+
+/**
+ * Get the full path of the process executable via /proc/pid/exe.
+ * Same string as the pathname column in /proc/pid/maps (incl. a possible " (deleted)").
+ */
+static
+Bool getProcExePath(uint32_t pid, char* path, size_t path_size)
+{
+    char link[64];
+    ssize_t n;
+
+    snprintf(link, sizeof(link), "/proc/%u/exe", pid);
+    n = readlink(link, path, path_size - 1);
+    if ( n < 0 )
+    {
+        errsv = errno;
+        return false;
+    }
+    path[n] = 0;
+    return true;
+}
+
+/**
  * Get proc pid stats
  *
  * @param	pid uint32_t
@@ -549,7 +457,6 @@ Bool getProcStat(uint32_t pid, ProcStat* proc_stat)
 
     if ( !fopenProcessFile(pid, &fp, "stat", "r") )
     {
-        printf("ERROR (%x): failed to open /proc/%u/stat\n", errsv, pid);
         res = false;
         goto clean;
     }
@@ -620,6 +527,18 @@ clean:
     return res;
 }
 
+static
+Bool isModule(ProcMapsEntry* entry)
+{
+    return entry->pathname[0] != 0 && entry->pathname[0] != '[' && entry->inode != 0;
+}
+
+static
+Bool isSameFile(const ProcMapsEntry* a, const ProcMapsEntry* b)
+{
+    return a->inode != 0 && a->inode == b->inode && strcmp(a->dev, b->dev) == 0;
+}
+
 /**
  * List all fp modules.
  *
@@ -629,78 +548,57 @@ clean:
 Bool listProcessModules(uint32_t pid)
 {
     FILE *fp = NULL;
-
-    uint64_t last_module_inode = 0;
-    uint64_t module_size = 0;
     uint64_t module_nr = 0;
-    uint64_t start_address = 0;
-
     ProcMapsEntry entry;
+    ProcMapsEntry module; // first region of the current module, size accumulated
+    char* line = NULL;
+    size_t line_size = 0;
+
     memset(&entry, 0, sizeof(entry));
-    ProcMapsEntry last_entry;
-    memset(&last_entry, 0, sizeof(last_entry));
+    memset(&module, 0, sizeof(module));
 
     if ( !fopenProcessMaps(pid, &fp) )
     {
-        printf("ERROR (%x): Could not open process maps %u.\n", errsv, pid);
+        EPrint("Could not open process maps %u! (0x%x : %s)\n", pid, errsv, strerror(errsv));
         return false;
     }
 
-    printProcessModulesTableHeader(map_entry_col_width);
+    printProcessModulesTableHeader();
 
-    while ( queryNextRegion(fp, &entry) )
+    while ( queryNextRegion(fp, &entry, &line, &line_size) )
     {
         if ( !isModule(&entry) )
             continue;
 
-        if ( entry.inode == last_module_inode )
-            module_size += entry.size;
-        // just happens the first time, a module is hit, otherwise 0 has been already skipped
-        else if ( last_module_inode == 0 )
+        if ( module_nr > 0 && isSameFile(&entry, &module) )
         {
-            module_size = entry.size;
-            start_address = entry.address;
-        }
-        else
-        {
-            module_nr++;
-            last_entry.size = module_size;
-            last_entry.address = start_address;
-            module_size = entry.size;
-            start_address = entry.address;
-            printProcModule(&last_entry, module_nr);
+            module.size += entry.size;
+            continue;
         }
 
-        last_module_inode = entry.inode;
+        if ( module_nr > 0 )
+            printProcModule(&module, module_nr);
 
-        memcpy(&last_entry, &entry, sizeof(entry));
-    }
-    if ( last_module_inode != 0 )
-    {
+        memcpy(&module, &entry, sizeof(entry));
         module_nr++;
-        last_entry.size = module_size;
-        last_entry.address = start_address;
-        printProcModule(&last_entry, module_nr);
     }
+    if ( module_nr > 0 )
+        printProcModule(&module, module_nr);
 
     printf("\n");
 
+    free(line);
     fclose(fp);
 
     return true;
 }
 
-Bool isModule(ProcMapsEntry* entry)
-{
-    return entry->pathname[0] != 0 && entry->pathname[0] != '[' && entry->inode != 0;
-}
-
-void printProcessModulesTableHeader(const uint8_t map_entry_col_width[6])
+void printProcessModulesTableHeader()
 {
     printf("List of modules:\n");
     printf(" - %-*s | %-*s | %-*s | %*s | %*s | %*s\n",
-            map_entry_col_width[0] + 2, "address", map_entry_col_width[0] + 2, "size", map_entry_col_width[1], "perms",
-            map_entry_col_width[2] + 2, "offset", map_entry_col_width[3], "dev", map_entry_col_width[4], "inode");
+            g_map_entry_col_width[0] + 2, "address", g_map_entry_col_width[0] + 2, "size", g_map_entry_col_width[1], "perms",
+            g_map_entry_col_width[2] + 2, "offset", g_map_entry_col_width[3], "dev", g_map_entry_col_width[4], "inode");
     printf("----------------------------------------------------------------------------------\n");
 }
 
@@ -712,18 +610,50 @@ int printProcModule(ProcMapsEntry* entry, size_t module_nr)
     printf("%lu. Module: %s\n", module_nr, name);
     printf("   Path = %s\n", entry->pathname);
     printf("   0x%0*lx | 0x%0*lx | %*s | 0x%0*lx | %*s | %*lu\n",
-            map_entry_col_width[0], entry->address, map_entry_col_width[0], entry->size, map_entry_col_width[1], entry->perms,
-            map_entry_col_width[2], entry->offset, map_entry_col_width[3], entry->dev, map_entry_col_width[4], entry->inode);
+            g_map_entry_col_width[0], entry->address, g_map_entry_col_width[0], entry->size, g_map_entry_col_width[1], entry->perms,
+            g_map_entry_col_width[2], entry->offset, g_map_entry_col_width[3], entry->dev, g_map_entry_col_width[4], entry->inode);
 
     return 0;
 }
 
-Bool listProcessThreads(uint64_t pid)
+Bool listProcessThreads(uint32_t pid)
 {
+    char path[64];
+    DIR* dir = NULL;
+    struct dirent* de;
+    uint32_t tid;
+    ProcStat thread_stat;
+    char name[64];
+
+    snprintf(path, sizeof(path), "/proc/%u/task", pid);
+    dir = opendir(path);
+    if ( !dir )
+    {
+        EPrint("Could not open %s: %s\n", path, strerror(errno));
+        return false;
+    }
+
     printf("List of threads:\n");
-    printf("Not yet implemented!\n");
+    printf("%-10s | %-8s | %s\n", "tid", "state", "name");
+    printf("-----------+----------+---------------\n");
+
+    while ( (de = readdir(dir)) != NULL )
+    {
+        if ( de->d_name[0] < '1' || de->d_name[0] > '9' )
+            continue;
+        if ( parseUint32(de->d_name, &tid, 10) != 0 )
+            continue;
+
+        name[0] = 0;
+        getProcComm(tid, name, sizeof(name));
+        if ( !getProcStat(tid, &thread_stat) )
+            thread_stat.state = 0;
+
+        printf("0x%08x | %-8s | %s\n", tid, getStateString(thread_stat.state), name);
+    }
     printf("\n");
 
+    closedir(dir);
     return true;
 }
 
@@ -741,8 +671,8 @@ void printProcessMemoryTableHeader()
 {
     printf("Memory Map:\n");
     printf("%-*s | %-*s | %-*s | %*s | %*s | %*s | %-*s\n",
-        map_entry_col_width[0]+2, "address", map_entry_col_width[0]+2, "size", map_entry_col_width[1], "perms", map_entry_col_width[2]+2, "offset",
-        map_entry_col_width[3], "dev", map_entry_col_width[4], "inode", map_entry_col_width[5], "name");
+        g_map_entry_col_width[0]+2, "address", g_map_entry_col_width[0]+2, "size", g_map_entry_col_width[1], "perms", g_map_entry_col_width[2]+2, "offset",
+        g_map_entry_col_width[3], "dev", g_map_entry_col_width[4], "inode", g_map_entry_col_width[5], "name");
     printf("-------------------+--------------------+-------+------------+-------+----------+----------\n");
 }
 
@@ -754,8 +684,8 @@ int printProcMapEntry(ProcMapsEntry* entry, uint64_t last_module_inode, size_t l
         setAnsiFormat(LIGHT_STYLE);
 
     printf("0x%0*lx | 0x%0*lx | %*s | 0x%0*lx | %*s | %*lu | ",
-            map_entry_col_width[0], entry->address, map_entry_col_width[0], entry->size, map_entry_col_width[1], entry->perms,
-            map_entry_col_width[2], entry->offset, map_entry_col_width[3], entry->dev, map_entry_col_width[4], entry->inode);
+            g_map_entry_col_width[0], entry->address, g_map_entry_col_width[0], entry->size, g_map_entry_col_width[1], entry->perms,
+            g_map_entry_col_width[2], entry->offset, g_map_entry_col_width[3], entry->dev, g_map_entry_col_width[4], entry->inode);
 
     if ( entry->pathname[0] != 0 )
     {
@@ -791,8 +721,8 @@ void printProcessHeapsTableHeader()
 {
     printf("List of heaps:\n");
     printf("%-*s | %-*s | %-*s | %*s | %*s | %*s | %-*s\n",
-        map_entry_col_width[0]+2, "address", map_entry_col_width[0]+2, "size", map_entry_col_width[1], "perms", map_entry_col_width[2]+2, "offset",
-        map_entry_col_width[3], "dev", map_entry_col_width[4], "inode", map_entry_col_width[5], "name");
+        g_map_entry_col_width[0]+2, "address", g_map_entry_col_width[0]+2, "size", g_map_entry_col_width[1], "perms", g_map_entry_col_width[2]+2, "offset",
+        g_map_entry_col_width[3], "dev", g_map_entry_col_width[4], "inode", g_map_entry_col_width[5], "name");
     printf("-------------------------------------------------------------------------------------------\n");
 }
 
@@ -804,25 +734,49 @@ int printProcessHeap(ProcMapsEntry* entry, uint64_t last_module_inode, size_t li
         return 2;
 
     printf("0x%0*lx | 0x%0*lx | %*s | 0x%0*lx | %*s | %*lu | %s\n",
-            map_entry_col_width[0], entry->address, map_entry_col_width[0], entry->size, map_entry_col_width[1], entry->perms, map_entry_col_width[2], entry->offset,
-            map_entry_col_width[3], entry->dev, map_entry_col_width[4], entry->inode, entry->pathname);
+            g_map_entry_col_width[0], entry->address, g_map_entry_col_width[0], entry->size, g_map_entry_col_width[1], entry->perms, g_map_entry_col_width[2], entry->offset,
+            g_map_entry_col_width[3], entry->dev, g_map_entry_col_width[4], entry->inode, entry->pathname);
 
     return 0;
 }
 
 /**
- * Writing is only possible as root.
+ * Writing is only possible with ptrace access.
  */
 int writeProcessMemory(uint32_t pid, uint8_t *payload, uint32_t payload_ln, uint64_t start)
 {
+    FILE* fp = NULL;
+    char* line = NULL;
+    size_t line_size = 0;
+    ProcMapsEntry entry;
+    Bool mapped = false;
     FILE_INFO fi = { 0 };
-    sprintf(fi.path, "/proc/%u/%s", pid, "mem");
-    //char file[64];
-    //sprintf(file, "/proc/%u/%s", pid, "mem");
-    //file[63] = 0;
-    int s = overwrite(&fi, payload, payload_ln, start);
 
-    return s;
+    // /proc/pid/mem writes need the whole range to be mapped (perms don't matter, FOLL_FORCE)
+    if ( fopenProcessMaps(pid, &fp) )
+    {
+        while ( getline(&line, &line_size, fp) != -1 )
+        {
+            if ( !parseProcMapsLine(line, &entry) )
+                break;
+            if ( addressIsInRegionRange(start, entry.address, entry.size) )
+            {
+                mapped = ( start + payload_ln <= entry.address + entry.size );
+                break;
+            }
+        }
+        free(line);
+        fclose(fp);
+    }
+    if ( !mapped )
+    {
+        EPrint("Address range 0x%lx - 0x%lx is not (completely) mapped in process %u!\n", 
+               start, start + payload_ln, pid);
+        return -1;
+    }
+
+    snprintf(fi.path, sizeof(fi.path), "/proc/%u/mem", pid);
+    return overwrite(&fi, payload, payload_ln, start);
 }
 
 /**
@@ -838,54 +792,55 @@ int writeProcessMemory(uint32_t pid, uint8_t *payload, uint32_t payload_ln, uint
  */
 Bool printProcessRegions(uint32_t pid, uint64_t start, uint32_t skip_bytes, FIND_CFG *find_cfg)
 {
-    FILE* fp;
+    FILE* fp = NULL;
+    FILE* mem_fp = NULL;
     ProcMapsEntry entry;
-//	Bool s;
+    Bool res = true;
     int print_s = 0;
+    
+    char* line = NULL;
+    size_t line_size = 0;
 
     uint64_t base_off = 0;
     uint64_t found = FIND_FAILURE;
 
     char* file_name = NULL;
 
-    uint64_t last_inode = 0;
+    ProcMapsEntry last_entry;
+    memset(&last_entry, 0, sizeof(last_entry));
     uint64_t last_base = 0;
     uint64_t printed_module_base = 0;
 
-    //p_needle = needle;
-    //p_needle_ln = needle_ln;
-    //uint32_t find_flags = 0;
-    
-    //if ( (g_print_flags.mode&(MODE_FLAG_FIND|MODE_FLAG_CASE_INSENSITIVE)) == (MODE_FLAG_FIND|MODE_FLAG_CASE_INSENSITIVE) )
-        //find_flags = (FIND_FLAG_CASE_INSENSITIVE|FIND_FLAG_ASCII);
-
-    // check if /proc/pid/mem is accessible
-    if ( !fopenProcessMemory(pid, &fp, "r") )
+    // keep /proc/pid/mem open for the whole run
+    if ( !fopenProcessMemory(pid, &mem_fp, "r") )
     {
-        printf("ERROR (%x): Could not open process %u memory.\nRoot permissions are required!", errsv, pid);
-        return false;
+        EPrint("Could not open /proc/%u/mem: %s\n"
+               "Reading another process needs ptrace access (same uid and kernel.yama.ptrace_scope, or CAP_SYS_PTRACE).\n",
+               pid, strerror(errsv));
+        res = false;
+        goto clean;
     }
-    fclose(fp); // maybe hold and pass pointer to mem, since it is used anyway
 
     if ( !fopenProcessMaps(pid, &fp) )
     {
-        printf("ERROR (%x): Could not open process maps %u.\n", errsv, pid);
-        return false;
+        EPrint("Could not open process maps %u! (0x%x : %s)\n", pid, errsv, strerror(errsv));
+        res = false;
+        goto clean;
     }
 
     if ( (g_print_flags.mode&MODE_FLAG_FIND) )
         Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
 
-    while ( queryNextRegion(fp, &entry) )
+    while ( queryNextRegion(fp, &entry, &line, &line_size) )
     {
-//      printf("next region:\n");
+        DPrint("next region:\n");
         // set correct entry base
-        if ( entry.inode != 0 && entry.inode == last_inode )
+        if ( isSameFile(&entry, &last_entry) )
             entry.base = last_base;
         else
             last_base = entry.base;
 
-        last_inode = entry.inode;
+        memcpy(&last_entry, &entry, sizeof(entry));
 
         if ( !isReadableRegion(&entry) )
             continue;
@@ -925,7 +880,12 @@ Bool printProcessRegions(uint32_t pid, uint64_t start, uint32_t skip_bytes, FIND
 
         if ( (g_print_flags.mode&MODE_FLAG_FIND) )
         {
-            found = findNeedleInProcessMemoryBlock(pid, entry.address, entry.size, base_off, find_cfg);
+            found = findNeedleInProcessMemoryBlock(mem_fp, entry.address, entry.size, base_off, find_cfg);
+            if ( feof(mem_fp) )
+            {
+                EPrint("Process %u has exited.\n", pid);
+                break;
+            }
             if ( found == FIND_FAILURE )
             {
                 printed_module_base = entry.base;
@@ -943,45 +903,40 @@ Bool printProcessRegions(uint32_t pid, uint64_t start, uint32_t skip_bytes, FIND
             }
         }
 
-        print_s = printRegionProcessMemory(pid, entry.address, base_off, entry.size, found, print_s, find_cfg);
+        print_s = printRegionProcessMemory(mem_fp, entry.address, base_off, entry.size, found, print_s, find_cfg);
         if ( print_s < 0 )
             break;
+        if ( feof(mem_fp) )
+        {
+            EPrint("Process %u has exited.\n", pid);
+            break;
+        }
         
         printed_module_base = entry.base;
         base_off = 0;
     }
 
-    fclose(fp);
+clean:
+    free(line);
+    if ( fp)
+        fclose(fp);
+    if ( mem_fp)
+        fclose(mem_fp);
     Finder_cleanUp();
 
-    return true;
+    return res;
 }
 
-Bool queryNextRegion(FILE* fp, ProcMapsEntry* entry)
+static Bool queryNextRegion(FILE* fp, ProcMapsEntry* entry, char** line, size_t* line_size)
 {
-    Bool res = true;
-    char* line = NULL;
-    size_t line_size = 0;
-    ssize_t len = 0;
-
-    if ( ( len = getline(&line, &line_size, fp) ) == -1 )
-    {
-        res = false;
-        goto clean;
-    }
-    
-    if ( !parseProcMapsLine(line, entry) )
+    if ( getline(line, line_size, fp) == -1 )
+        return false;
+    if ( !parseProcMapsLine(*line, entry) )
     {
         EPrint("Could not parse entry!\n");
-        res = false;
-        goto clean;
+        return false;
     }
-
-clean:
-    if ( line )
-        free(line);
-    
-    return res;
+    return true;
 }
 
 void printRegionInfo(ProcMapsEntry* entry, const char* file_name)
@@ -1017,25 +972,14 @@ Bool reachedNextModule(uint64_t printed_module_base, uint64_t entry_base)
  * @return uint64_t absolute found address
  */
 uint64_t
-findNeedleInProcessMemoryBlock(uint32_t pid, uint64_t base_addr, uint64_t base_size, uint64_t offset, FIND_CFG *find_cfg)
+findNeedleInProcessMemoryBlock(FILE* mem_fp, uint64_t base_addr, uint64_t base_size, uint64_t offset, FIND_CFG *find_cfg)
 {
-    FILE* fp;
-    uint64_t found = FIND_FAILURE;
-
-    if ( !fopenProcessMemory(pid, &fp, "r") )
-    {
-        printf("ERROR (%x): Could not open process %u memory.\n", errsv, pid);
-        return FIND_FAILURE;
-    }
-    found = findNeedleInFP(find_cfg->needle, find_cfg->needle_ln, base_addr+offset, fp, base_addr+base_size, find_cfg->flags);
-
-    fclose(fp);
-    return found;
+    return findNeedleInFP(find_cfg->needle, find_cfg->needle_ln, base_addr+offset, mem_fp, base_addr+base_size, find_cfg->flags);
 }
 
 /**
  *
- * @param pid uint32_t process id
+ * @param fp FILE* process handle
  * @param base_addr uint64_t module base address
  * @param base_off uint64_t base offset in module to start at printing
  * @param size uint64_t size of module
@@ -1043,9 +987,8 @@ findNeedleInProcessMemoryBlock(uint32_t pid, uint64_t base_addr, uint64_t base_s
  * @param print_s int auto print flag
  * @return 0 if end of block is reached, 1 if forced to quit, -1 error
  */
-int printRegionProcessMemory(uint32_t pid, uint64_t base_addr, uint64_t base_off, uint64_t size, uint64_t found, int print_s, FIND_CFG *find_cfg)
+int printRegionProcessMemory(FILE* fp, uint64_t base_addr, uint64_t base_off, uint64_t size, uint64_t found, int print_s, FIND_CFG *find_cfg)
 {
-    FILE* fp;
     uint8_t block[BLOCK_SIZE] = {0};
     char input;
     uint32_t skip_bytes;
@@ -1055,30 +998,13 @@ int printRegionProcessMemory(uint32_t pid, uint64_t base_addr, uint64_t base_off
     if ( g_print_flags.block_length % block_size != 0 ) nr_of_parts++;
     uint64_t base_end = base_addr + size;
 
-    // older linux ??
-//  ptrace(PTRACE_ATTACH, pid, 0, 0);
-//  waitpid(pid, NULL, 0);
-//
-//  off_t addr = ...; // target process address
-//  pread(fd, &value, sizeof(value), addr);
-//  // or
-//  pwrite(fd, &value, sizeof(value), addr);
-//
-//  ptrace(PTRACE_DETACH, pid, 0, 0);
-
-
-    if ( !fopenProcessMemory(pid, &fp, "r") )
-    {
-        printf("ERROR (%x): Could not open process %u memory.\n", errsv, pid);
-        return -1;
-    }
-//  printf("printRegionProcessMemory\n");
-//  printf(" - base_addr: 0x%lx\n", base_addr);
-//  printf(" - base_off: 0x%lx\n", base_off);
-//  printf(" - size: 0x%lx\n", size);
-//  printf(" - found: 0x%lx\n", found);
+    DPrint("printRegionProcessMemory\n");
+    DPrint(" - base_addr: 0x%lx\n", base_addr);
+    DPrint(" - base_off: 0x%lx\n", base_off);
+    DPrint(" - size: 0x%lx\n", size);
+    DPrint(" - found: 0x%lx\n", found);
     base_off += base_addr;
-//  printf(" - base_off: 0x%lx\n", base_off);
+    DPrint(" - base_off: 0x%lx\n", base_off);
 
     // prevent auto print, if next region of a module is accessed, to prevent printing two blocks at once
     if ( print_s == 1 )
@@ -1086,8 +1012,8 @@ int printRegionProcessMemory(uint32_t pid, uint64_t base_addr, uint64_t base_off
 
     if ( !(g_print_flags.mode&MODE_FLAG_CONTINUOUS_PRINTING) )
     {
-        fclose(fp);
-        return 1;
+        s = 1;
+        goto clean;
     }
     while ( base_off != UINT64_MAX )
     {
@@ -1099,7 +1025,7 @@ int printRegionProcessMemory(uint32_t pid, uint64_t base_addr, uint64_t base_off
         }
         else if ( (g_print_flags.mode&MODE_FLAG_FIND) && input == NEXT )
         {
-            found = findNeedleInProcessMemoryBlock(pid, base_addr, size, found + find_cfg->needle_ln, find_cfg);
+            found = findNeedleInProcessMemoryBlock(fp, base_addr, size, found + find_cfg->needle_ln, find_cfg);
             if ( found == FIND_FAILURE )
             {
                 s = 0;
@@ -1121,9 +1047,16 @@ int printRegionProcessMemory(uint32_t pid, uint64_t base_addr, uint64_t base_off
             break;
         }
     }
-    fclose(fp);
 
+clean:
     return s;
+}
+
+static int comparePids(const struct dirent **a, const struct dirent **b)
+{
+    unsigned long pid_a = strtoul((*a)->d_name, NULL, 10);
+    unsigned long pid_b = strtoul((*b)->d_name, NULL, 10);
+    return (pid_a > pid_b) - (pid_a < pid_b);
 }
 
 Bool listRunningProcesses()
@@ -1132,18 +1065,18 @@ Bool listRunningProcesses()
     int n;
 
     printf("List of processes\n");
-    printf("%-10s | %-10s | %8s | %10s | %10s |  %7s | %s\n", "pid", "ppid", "threads", "vsize", "rss", "state", "name");
-    printf("-----------+------------+----------+------------+------------+----------+---------------\n");
+    printf("%-10s | %-10s | %8s | %-18s | %-10s | %-8s | %s\n", "pid", "ppid", "threads", "vsize", "rss(pg)", "state", "name");
+    printf("-----------+------------+----------+--------------------+------------+----------+---------------\n");
 
-    n = scandir("/proc", &namelist, filter, 0);
+    n = scandir("/proc", &namelist, filter, comparePids);
     if ( n < 0 )
         perror("listRunningProcesses: scandir failed.");
     else
     {
-        while ( n-- )
+        for ( int i = 0; i < n; i++ )
         {
-            processdir(namelist[n]);
-            free(namelist[n]);
+            processdir(namelist[i]);
+            free(namelist[i]);
         }
         free(namelist);
     }
@@ -1155,65 +1088,56 @@ Bool listRunningProcesses()
 
 int filter(const struct dirent *dir)
 {
-    uid_t user;
+    static uid_t user = (uid_t)-1;
     struct stat dirinfo;
-    size_t len = strlen(dir->d_name) + 7;
-    char path[len];
+    char path[sizeof("/proc/") + NAME_MAX];
 
     if ( fnmatch("[1-9]*", dir->d_name, 0) != 0 )
         return 0;
     
-    strcpy(path, "/proc/");
-    strcat(path, dir->d_name);
-    user = getuid();
+    snprintf(path, sizeof(path), "/proc/%s", dir->d_name);
+    if ( user == (uid_t)-1 )
+        user = getuid();
     if ( stat(path, &dirinfo) < 0 )
         return 0; // process vanished meanwhile
     
-    return user == dirinfo.st_uid;
+    return user == 0 || user == dirinfo.st_uid;
 }
 
 void processdir(const struct dirent *dir)
 {
     uint32_t pid;
-    size_t len = strlen(dir->d_name) + 7;
-    char path[len];
     char proc_name[513] = {0};
     ProcStat proc_stat;
 
-    strcpy(path, "/proc/");
-    strcat(path, dir->d_name);
-
-//  listFilesOfDir(path);
-
     parseUint32(dir->d_name, &pid, 10);
-    getProcName(pid, proc_name, 512);
+    if ( !getProcName(pid, proc_name, sizeof(proc_name)) )
+        getProcComm(pid, proc_name, sizeof(proc_name));
     if ( !getProcStat(pid, &proc_stat) )
     {
-        EPrint("Failed to parse /proc/pid/stat!\n");
         return;
     }
 
-    printf("0x%08x | 0x%08x | %8u | 0x%16lx | 0x%08x | %8s | %s\n",
+    printf("0x%08x | 0x%08x | %8d | 0x%016lx | 0x%08x | %-8s | %s\n",
             pid, proc_stat.ppid, proc_stat.num_threads, proc_stat.vsize, proc_stat.rss, getStateString(proc_stat.state), proc_name);
 }
 
-char* getStateString(char c)
+static const char* getStateString(char c)
 {
     switch ( c )
     {
         case 'R': return "Running";
         case 'S': return "Sleeping";
-        case 'D': return "Waiting";
+        case 'D': return "Disk wait";
         case 'Z': return "Zombie";
         case 'T': return "Stopped";
         case 't': return "Tracing";
-        case 'X': // return "Dead";
+        case 'X':
         case 'x': return "Dead";
         case 'K': return "Wakekill";
-//      case 'W': return "Paging"; // before Linux 2.6.0
         case 'W': return "Waking";
         case 'P': return "Parked";
-        default:
-            return "None";
+        case 'I': return "Idle";      // since Linux 4.14, kernel threads
+        default:  return "None";
     }
 }

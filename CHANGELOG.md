@@ -3,9 +3,19 @@
 
 ## v1.11.6 - 2026/12/11
 
-- bug fixes in `ProcessHandlerLinux`, return types, values, initialization and stuff.
-  `makeStartHitAccessableMemory` hits the next valid region now, if start is outside a region or the the region, start is in.
-  `fgets()` calls replaced with `getline()` calls.
+- in `ProcessHandlerLinux`
+    - bug fixes in `ProcessHandlerLinux`, return types, values, initialization and stuff.
+    - `makeStartHitAccessableMemory` hits the next valid region now, if start is outside a region or the the region, start is in.
+    - `fgets()` calls replaced with `getline()` calls.
+    - `parseProcMapsLine` parsing names with spaces now.
+    - `/proc/pid/mem` opened once and passed down, instead of opening/closing it multiple times.
+      Less open/close calls.
+      Save against reused pid, if original process gets closed midway.
+    - modules are identified by `dev` and `inode`, instead of `inode` alone, which is not unique.
+    - `listRunningProcesses` got a fallback name for none named processes.
+    - running processes listed ordered by id.
+    - `listProcessThreads` implemented.
+    - `writeProcessMemory` checks target before writing for better error handling.
 - removed unused unicode funcitions in `Printer`.
 - c language standard set to c17.
 

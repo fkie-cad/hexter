@@ -172,6 +172,9 @@ size_t findNeedleInBlock(const uint8_t* needle, uint32_t needle_ln, const uint8_
 {
     size_t buf_i;
     size_t needle_i = *j;
+    
+    // if ( n < needle_ln )
+    //     return 
 
     for ( buf_i = 0; buf_i < n; buf_i++ )
     {
@@ -224,4 +227,5 @@ void Finder_cleanUp()
 {
     if ( g_failure != NULL )
         free(g_failure);
+    g_failure = NULL;
 }
