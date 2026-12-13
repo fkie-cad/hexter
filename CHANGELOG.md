@@ -1,7 +1,5 @@
 # Change Log
 
-
-
 ## v1.12.0 - 2026/12/12
 - in `ProcessHandlerWin`
     - bug fixes, leaks, protections.
@@ -33,6 +31,8 @@
     - heap area listing using glibc heap_info header.
 - removed unused unicode funcitions in `Printer`.
 - c language standard set to c17.
+- UTF8ToUTF16LE inlen calculation fix
+
 
 
 ## v1.11.5 - 2026/09/03
