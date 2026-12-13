@@ -7,6 +7,7 @@
     - bug fixes, leaks, protections.
     - memory layout labels stack and TEB regions
     - `listProcessStackTrace` lists a stack trace.
+    - heap region labeling
 - `Finder_initFailure` checks needle and it's length now. 
   Its callers check its return type and bail out on failure.
 

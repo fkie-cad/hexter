@@ -839,7 +839,7 @@ int iterateProcessMemory(HANDLE process, MEMORY_BASIC_INFORMATION* info, PMemInf
     return 0;
 }
 
-static Bool addThreadRegion(THREAD_REGIONS* regions, PVOID address, DWORD thread_id, THREAD_REGION_KIND kind)
+static Bool addThreadRegion(THREAD_REGIONS* regions, PVOID address, DWORD id, THREAD_REGION_KIND kind)
 {
     THREAD_REGION* new_entries;
     size_t new_capacity;
@@ -855,7 +855,7 @@ static Bool addThreadRegion(THREAD_REGIONS* regions, PVOID address, DWORD thread
     }
 
     regions->entries[regions->count].address = address;
-    regions->entries[regions->count].thread_id = thread_id;
+    regions->entries[regions->count].id = id;
     regions->entries[regions->count].kind = kind;
     regions->count++;
 
@@ -947,6 +947,89 @@ static void collectThreadRegions(HANDLE process, uint32_t pid, THREAD_REGIONS* r
     CloseHandle(snap);
 }
 
+#define MAX_PEB_HEAPS (0x400) // sanity limit for a corrupt or hostile PEB
+
+/**
+ * Read a pointer of the target process: 4 bytes from a PEB32, else native size.
+ */
+static Bool readRemotePointer(HANDLE process, ULONG_PTR address, BOOL is_32bit, ULONG_PTR* value)
+{
+    SIZE_T bytes_read = 0;
+    size_t size = is_32bit ? sizeof(ULONG) : sizeof(ULONG_PTR);
+
+    *value = 0;
+    return ReadProcessMemory(process, (LPCVOID) address, value, size, &bytes_read) && bytes_read == size;
+}
+
+/**
+ * Add the heaps listed in PEB.ProcessHeaps. Index 0 is the default process heap.
+ *
+ * @param peb ULONG_PTR address of the PEB
+ * @param is_peb32 BOOL TRUE for the PEB32 of a WOW64 process seen from a 64-bit hexter
+ */
+static void addPebHeaps(HANDLE process, THREAD_REGIONS* regions, ULONG_PTR peb, BOOL is_peb32, THREAD_REGION_KIND kind)
+{
+    ULONG number_of_heaps = 0;
+    ULONG_PTR heaps_array = 0;
+    ULONG_PTR heap = 0;
+    ULONG i;
+    SIZE_T bytes_read = 0;
+    size_t pointer_size = is_peb32 ? sizeof(ULONG) : sizeof(ULONG_PTR);
+    size_t number_of_heaps_offset = is_peb32 ? PEB32_NUMBER_OF_HEAPS_OFFSET : PEB_NUMBER_OF_HEAPS_OFFSET;
+    size_t process_heaps_offset = is_peb32 ? PEB32_PROCESS_HEAPS_OFFSET : PEB_PROCESS_HEAPS_OFFSET;
+
+    if ( !ReadProcessMemory(process, (LPCVOID) (peb + number_of_heaps_offset), &number_of_heaps, sizeof(number_of_heaps), &bytes_read) )
+        return;
+    if ( !readRemotePointer(process, peb + process_heaps_offset, is_peb32, &heaps_array) || heaps_array == 0 )
+        return;
+    if ( number_of_heaps > MAX_PEB_HEAPS )
+        number_of_heaps = MAX_PEB_HEAPS;
+
+    for ( i = 0; i < number_of_heaps; i++ )
+    {
+        if ( !readRemotePointer(process, heaps_array + i * pointer_size, is_peb32, &heap) )
+            break;
+        if ( heap != 0 )
+            addThreadRegion(regions, (PVOID) heap, i, kind);
+    }
+}
+
+/**
+ * Collect PEB and heap locations of a process.
+ * Only the first segment of each heap is found:
+ * further segments and large blocks the heap allocates directly are separate allocations and stay unlabeled.
+ */
+static void collectHeapRegions(HANDLE process, THREAD_REGIONS* regions)
+{
+    HX_PROCESS_BASIC_INFORMATION pbi;
+    NtQueryInformationProcessFn query_process;
+    ULONG_PTR peb32 = 0;
+
+    query_process = (NtQueryInformationProcessFn) GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationProcess");
+    if ( query_process == NULL )
+        return;
+
+    memset(&pbi, 0, sizeof(pbi));
+    if ( query_process(process, HX_PROCESS_BASIC_INFORMATION_CLASS, &pbi, sizeof(pbi), NULL) != 0 || pbi.PebBaseAddress == NULL )
+        return;
+
+#ifdef _WIN64
+    // only a 64-bit hexter sees two PEBs in a WOW64 process
+    if ( query_process(process, HX_PROCESS_WOW64_INFORMATION_CLASS, &peb32, sizeof(peb32), NULL) != 0 )
+        peb32 = 0;
+#endif
+
+    addThreadRegion(regions, pbi.PebBaseAddress, 0, THREAD_REGION_KIND_PEB);
+    addPebHeaps(process, regions, (ULONG_PTR) pbi.PebBaseAddress, FALSE,
+                ( peb32 != 0 ) ? THREAD_REGION_KIND_HEAP64 : THREAD_REGION_KIND_HEAP);
+
+    if ( peb32 != 0 )
+    {
+        addThreadRegion(regions, (PVOID) peb32, 0, THREAD_REGION_KIND_PEB32);
+        addPebHeaps(process, regions, peb32, TRUE, THREAD_REGION_KIND_HEAP);
+    }
+}
+
 static const char* getThreadRegionKindString(THREAD_REGION_KIND kind)
 {
     switch ( kind )
@@ -957,14 +1040,44 @@ static const char* getThreadRegionKindString(THREAD_REGION_KIND kind)
             return "stack";
         case THREAD_REGION_KIND_STACK64:
             return "stack64";
+        case THREAD_REGION_KIND_PEB:
+            return "PEB";
+        case THREAD_REGION_KIND_PEB32:
+            return "PEB32";
+        case THREAD_REGION_KIND_HEAP:
+            return "heap";
+        case THREAD_REGION_KIND_HEAP64:
+            return "heap64";
         default:
             return "?";
     }
 }
 
 /**
+ * Print the label of a region in the Name column.
+ * TEB / stack: [kind <thread id>], heap: [kind <index in PEB.ProcessHeaps>], PEB: [kind].
+ */
+static void printRegionLabel(const THREAD_REGION* region)
+{
+    switch ( region->kind )
+    {
+        case THREAD_REGION_KIND_HEAP:
+        case THREAD_REGION_KIND_HEAP64:
+            printf("[%s %lu%s]", getThreadRegionKindString(region->kind), region->id, ( region->id == 0 ) ? " default" : "");
+            break;
+        case THREAD_REGION_KIND_PEB:
+        case THREAD_REGION_KIND_PEB32:
+            printf("[%s]", getThreadRegionKindString(region->kind));
+            break;
+        default:
+            printf("[%s 0x%lx]", getThreadRegionKindString(region->kind), region->id);
+            break;
+    }
+}
+
+/**
  * Find the thread region a memory region belongs to.
- * A TEB matches the region containing its address, a stack matches every region of its reservation.
+ * A TEB / PEB matches the region containing its address, a stack / heap matches every region of its reservation.
  *
  * @return const THREAD_REGION* or NULL
  */
@@ -981,7 +1094,9 @@ static const THREAD_REGION* findThreadRegion(const THREAD_REGIONS* regions, cons
     for ( i = 0; i < regions->count; i++ )
     {
         entry = &regions->entries[i];
-        if ( entry->kind == THREAD_REGION_KIND_TEB )
+        if ( entry->kind == THREAD_REGION_KIND_TEB 
+          || entry->kind == THREAD_REGION_KIND_PEB 
+          || entry->kind == THREAD_REGION_KIND_PEB32 )
         {
             if ( (uint8_t*) entry->address >= region_start && (uint8_t*) entry->address < region_end )
                 return entry;
@@ -997,8 +1112,8 @@ static const THREAD_REGION* findThreadRegion(const THREAD_REGIONS* regions, cons
 
 /**
  * List process memory layout.
- * Stack and TEB regions are labeled with their thread id.
- * TODO: flag heap regions by reading the PEB / heap list
+ * Stack, TEB, PEB and heap regions are labeled.
+ * Heaps: only the first segment of each heap, see collectHeapRegions.
  * 
  * @param pid 
  * @return 
@@ -1014,7 +1129,8 @@ Bool listProcessMemory(uint32_t pid)
         return false;
 
     collectThreadRegions(process, pid, &thread_regions);
-
+    collectHeapRegions(process, &thread_regions);
+    
     hStdout = GetStdHandle(STD_OUTPUT_HANDLE);
     GetConsoleScreenBufferInfo(hStdout, &csbiInfo);
     wOldColorAttrs = csbiInfo.wAttributes;
@@ -1082,7 +1198,7 @@ int printMemoryInfo(HANDLE process, MEMORY_BASIC_INFORMATION* info, void* ctx)
     {
         thread_region = findThreadRegion((const THREAD_REGIONS*) ctx, info);
         if ( thread_region != NULL )
-            printf("[%s 0x%lx]", getThreadRegionKindString(thread_region->kind), thread_region->thread_id);
+            printRegionLabel(thread_region);
     }
     
     if ( guard )
