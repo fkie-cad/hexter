@@ -1,8 +1,5 @@
 #pragma once
 
-
-int cleanBytes(const char* input, char** output);
-
 uint32_t payloadParseByte(const char* arg, uint8_t** payload);
 
 uint32_t payloadParseFillBytes(const char* arg, uint8_t** payload, size_t ln);

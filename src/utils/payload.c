@@ -422,59 +422,6 @@ uint32_t payloadParseReversedPlainBytes(const char* arg, uint8_t** payload)
 }
 
 /**
- * Clean byte string of spaces or \x format tags
- */
-int cleanBytes(const char* input, char** output)
-{
-    // get max size of data
-    size_t input_ln = strlen(input);
-    int s = 0;
-
-    // alloc output buffer + terminating zero
-    char* local = (char*)malloc(input_ln+1);
-    if ( !local )
-    {
-        s = errno;
-        return s;
-    }
-    size_t local_cb = 0;
-
-    const char* end_ptr = input + input_ln;
-    char* local_ptr = local;
-    for ( const char* input_ptr = input; input_ptr < end_ptr; input_ptr++ )
-    {
-        // skip spaces and separators
-        if ( *input_ptr == ' ' 
-          || *input_ptr == '|'
-          || *input_ptr == '-' )
-            continue;
-        // skip "\x" marker
-        if (*input_ptr == '\\'
-            && input_ptr < end_ptr - 1
-            && *(input_ptr + 1) == 'x')
-        {
-            input_ptr++;
-            continue;
-        }
-
-        *local_ptr = *input_ptr;
-        local_ptr++;
-    }
-
-    local_cb = local_ptr - local;
-    if ( local_cb > MAX_PAYLOAD_LN )
-    {
-        free(local);
-        return -2;
-    }
-    local[local_cb] = 0;
-
-    *output = local;
-
-    return 0;
-}
-
-/**
  * Parse the arg as plain bytes.
  * Allocates payload. Caller has to free it.
  *

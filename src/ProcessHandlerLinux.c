@@ -10,6 +10,7 @@
 #include <limits.h>
 
 #include "ProcessHandlerLinux.h"
+#include "utils/common_fileio.h"
 #include "utils/Converter.h"
 #include "utils/Strings.h"
 #include "utils/TerminalUtil.h"
@@ -674,7 +675,7 @@ typedef struct GlibcHeapInfo
 
 static Bool readGlibcHeapInfo(FILE* mem_fp, uint64_t address, GlibcHeapInfo* heap_info)
 {
-    if ( fseek(mem_fp, (long)address, SEEK_SET) != 0 )
+    if ( my_fseek(mem_fp, (int64_t)address, SEEK_SET) != 0 )
         return false;
     return fread(heap_info, sizeof(*heap_info), 1, mem_fp) == 1;
 }
@@ -822,6 +823,11 @@ int writeProcessMemory(uint32_t pid, uint8_t *payload, uint32_t payload_ln, uint
         }
         free(line);
         fclose(fp);
+    }
+    else
+    {
+        EPrint("Could not open process maps %u! (0x%x : %s)\n", pid, errsv, strerror(errsv));
+        return -1;
     }
     if ( !mapped )
     {

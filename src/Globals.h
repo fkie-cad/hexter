@@ -24,11 +24,6 @@
     #define getpid _getpid
 #endif
 
-#if defined(Win64) || defined(_WIN64)
-#define fseek(f, o, t) _fseeki64(f, o, t)
-#define ftell(s) _ftelli64(s)
-#endif
-
 #ifdef _LINUX
 #include <sys/param.h>
 #define max MAX
@@ -98,7 +93,6 @@ typedef struct _FILE_INFO {
     size_t size;
     char path[PATH_MAX];
 } FILE_INFO;
-//extern FILE_INFO g_file_info;
 
 typedef struct _PRINT_CFG {
     size_t block_length;
@@ -127,7 +121,6 @@ typedef struct _FIND_CFG {
     uint8_t* needle; // 08 needle to find
     uint32_t needle_ln; // 10 needle cb
 } FIND_CFG; // 14
-//extern FIND_CFG g_find_cfg;
 
 
 #ifndef ALIGN_UP_BY

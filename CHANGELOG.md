@@ -1,5 +1,13 @@
 # Change Log
 
+## v1.12.1 - 2026/12/15
+- `cleanBytes()` refactoring, bug fixes, removed orphaned definition.
+- more precise empty file error print.
+- winbuild.bat stops on invalid param, added basic param has value check
+- `getSize()` refactoring
+- `fseek` refactoring to `my_fseek` with 64-bit offsets
+- improved error checking and reporting.
+
 ## v1.12.0 - 2026/12/12
 - in `ProcessHandlerWin`
     - bug fixes, leaks, protections.
@@ -8,7 +16,6 @@
     - heap region labeling
 - `Finder_initFailure` checks needle and it's length now. 
   Its callers check its return type and bail out on failure.
-
 
 
 ## v1.11.6 - 2026/12/11

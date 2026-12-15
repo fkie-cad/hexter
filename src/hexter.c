@@ -5,6 +5,7 @@
 
 #include "utils/env.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,8 +41,8 @@
 #include "utils/Strings.h"
 
 #define BIN_NAME "hexter"
-#define BIN_VS "1.12.0"
-#define BIN_LAST_CHANGED "11.12.2026"
+#define BIN_VS "1.12.1"
+#define BIN_LAST_CHANGED "15.12.2026"
 
 #define LIN_PARAM_IDENTIFIER ('-')
 #define WIN_PARAM_IDENTIFIER ('/')
@@ -110,7 +111,7 @@ __cdecl
 #endif
 main(int argc, char** argv)
 {
-    int s;
+    int s = 0;
 
     FIND_CFG find_cfg = { 0 };
 
@@ -155,9 +156,16 @@ int run(const char payload_format, const char* raw_payload, FIND_CFG *find_cfg)
 
     if ( run_mode == RUN_MODE_FILE )
     {
-        g_file_info.size = getSize(g_file_info.path);
-        if ( g_file_info.size == 0 && !(g_print_flags.mode&MODE_FLAG_INSERT) )
-            return 0;
+        s = getFileSize(g_file_info.path, &g_file_info.size);
+        if ( ( s != 0 || g_file_info.size == 0 ) && !(g_print_flags.mode&MODE_FLAG_INSERT) )
+        {
+            if ( s == ENOENT ) { EPrint("File does not exist! (0x%x)\n", s); }
+            else if ( s == EINVAL ) { EPrint("File invalid! (0x%x)\n", s); }
+            else if ( s == EFBIG ) { EPrint("File too big! (0x%x)\n", s); }
+            else if ( s != 0 ) { EPrint("Could not access file! (0x%x)\n", s); }
+            else { EPrint("File size is 0!\n"); }
+            return -1;
+        }
     }
     else if ( run_mode == RUN_MODE_PID )
     {
@@ -233,12 +241,20 @@ int run(const char payload_format, const char* raw_payload, FIND_CFG *find_cfg)
     if ( (g_print_flags.mode&MODE_FLAG_INSERT) )
     {
         s = insert(&g_file_info, payload, payload_ln, g_print_flags.start);
-        g_file_info.size = getSize(g_file_info.path);
+        if ( s != 0 )
+            goto clean;
+        s = getFileSize(g_file_info.path, &g_file_info.size);
+        if ( s != 0 )
+            goto clean;
     }
     else if ( (g_print_flags.mode&MODE_FLAG_OVERWRITE) && run_mode == RUN_MODE_FILE )
     {
-        overwrite(&g_file_info, payload, payload_ln, g_print_flags.start);
-        g_file_info.size = getSize(g_file_info.path);
+        s = overwrite(&g_file_info, payload, payload_ln, g_print_flags.start);
+        if ( s != 0 )
+            goto clean;
+        s = getFileSize(g_file_info.path, &g_file_info.size);
+        if ( s != 0 )
+            goto clean;
     }
     else if ( (g_print_flags.mode&MODE_FLAG_OVERWRITE) && run_mode == RUN_MODE_PID )
     {
@@ -251,19 +267,27 @@ int run(const char payload_format, const char* raw_payload, FIND_CFG *find_cfg)
             cleanUp(payload);
             return 1;
         }
-        deleteBytes(&g_file_info, g_print_flags.start, g_print_flags.block_length);
-        g_file_info.size = getSize(g_file_info.path);
+        s = deleteBytes(&g_file_info, g_print_flags.start, g_print_flags.block_length);
+        if ( s != 0 )
+            goto clean;
+        s = getFileSize(g_file_info.path, &g_file_info.size);
+        if ( s != 0 )
+            goto clean;
+
         g_print_flags.block_length = (DEFAULT_LENGTH <= g_file_info.size) ? DEFAULT_LENGTH : g_file_info.size;
         g_print_flags.start = 0;
     }
 
     if ( g_file_info.size == 0 )
-        return -1;
+    {
+        s = -1;
+        goto clean;
+    }
 
     
     s = sanitizePrintParams(pid, &g_print_flags, &g_col_sizes, find_cfg);
     if ( s != 0 )
-        return -1;
+        goto clean;
     
     find_cfg->needle = payload;
     find_cfg->needle_ln = payload_ln;
@@ -274,7 +298,7 @@ int run(const char payload_format, const char* raw_payload, FIND_CFG *find_cfg)
         getFileNameL(g_file_info.path, &file_name);
         printf("file: %s\n", file_name);
 
-        print(&g_file_info, &g_print_flags, find_cfg);
+        s = print(&g_file_info, &g_print_flags, find_cfg);
     }
     else if ( run_mode == RUN_MODE_PID )
     {
@@ -301,9 +325,10 @@ int run(const char payload_format, const char* raw_payload, FIND_CFG *find_cfg)
         }
     }
 
+clean:
     cleanUp(payload);
 
-    return 0;
+    return s;
 }
 
 void cleanUp(uint8_t* payload)
@@ -1147,10 +1172,18 @@ uint32_t parsePayload(const char format, const char* value, uint8_t** payload)
         case FORMAT_PLAIN_HEX_1:
         case FORMAT_PLAIN_HEX_2:
         {
-            char* cleaned_value = NULL;
-            int s = cleanBytes(value, &cleaned_value);
-            if ( s != 0 )
+            size_t value_cb = strlen(value);
+            char* cleaned_value = malloc(value_cb+1);
+            if ( ! cleaned_value )
                 return 0;
+            memcpy(cleaned_value, value, value_cb+1);
+            int s = cleanBytes(cleaned_value, MAX_PAYLOAD_LN, is1CSeparator, is2CSeparator);
+            if ( s != 0 )
+            {
+                EPrint("Cleaning payload failed! (0x%x)\n", s);
+                free(cleaned_value);
+                return 0;
+            }
             ln = payloadParsePlainBytes(cleaned_value, payload);
             free(cleaned_value);
             break;

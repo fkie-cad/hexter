@@ -4,11 +4,90 @@
 
 #include <ctype.h>
 #include <string.h>
+#include <stdint.h>
 
 #include "Strings.h"
 #include "../print.h"
 
 static const int le = 1;
+
+
+
+int is1CSeparator(char c)
+{
+    return c == ' ' || c == '\t' || c == '-' || c == ':' || c == '|';
+}
+
+int is2CSeparator(const char *c)
+{
+    return c[0] == '\\' && c[1] == 'x';
+}
+
+
+
+/**
+ * Length in bytes of the separator starting at rd: 0, 1 or 2.
+ * Two-character forms are tested first so a future 1C entry cannot shadow them. 
+ * NULL disables that class.
+*/
+static size_t separatorLength(const char* rd,
+                              PIS_1C_SEPARATOR is1,
+                              PIS_2C_SEPARATOR is2)
+{
+    if ( is2 && is2(rd) )
+        return 2;
+    if ( is1 && is1(*rd) )
+        return 1;
+    return 0;
+}
+
+/**
+ * Compacts String in place by removing separator characters.
+ *
+ * MaxSize: maximum length of the result in characters, excluding the NUL.
+ *          For an 8-byte value pass 16.
+ * Returns 0 on success; 
+ *   String may become "". 
+ *   On error String is unmodified.
+ */
+int cleanBytes(char* String, uint32_t MaxSize, PIS_1C_SEPARATOR Is1CSeparator, PIS_2C_SEPARATOR Is2CSeparator)
+{
+    if ( !String )
+        return STRIP_WHITE_SPACE_ERROR_STRING_NULL;
+
+    /* Pass 1: measure only, so errors leave the input untouched. */
+    size_t kept = 0;
+    for ( const char* rd = String; *rd != '\0'; )
+    {
+        size_t skip = separatorLength(rd, Is1CSeparator, Is2CSeparator);
+        if ( skip )
+        {
+            rd += skip; 
+            continue;
+        }
+        ++kept;
+        ++rd;
+    }
+
+    if ( kept > MaxSize )
+        return STRIP_WHITE_SPACE_ERROR_TOO_BIG;
+
+    /* Pass 2: compact. wr never overtakes rd. */
+    char* wr = String;
+    for ( const char* rd = String; *rd != '\0'; )
+    {
+        size_t skip = separatorLength(rd, Is1CSeparator, Is2CSeparator);
+        if ( skip )
+        {
+            rd += skip;
+            continue;
+        }
+        *wr++ = *rd++;
+    }
+    *wr = '\0';
+
+    return 0;
+}
 
 /**
  * Split string into its parts, determined by the delimiter.

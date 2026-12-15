@@ -5,7 +5,7 @@
 #define POS_HEX_STYLE "\033[1m"
 #define LIGHT_STYLE "\033[38;2;150;150;150m"
 
-void print(
+int print(
     FILE_INFO* file_info, 
     PRINT_CFG *print_flags, 
     FIND_CFG *find_cfg

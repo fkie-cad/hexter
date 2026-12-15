@@ -96,13 +96,11 @@ static size_t g_found = 0;
  * If buffer_size % col_size != 0 some more adjustments have to be taken to the col printings.
  * I.e. the index has to be passed and returned and the new line has to check for block and size.
  */
-void print(FILE_INFO* file_info, PRINT_CFG *print_flags, FIND_CFG *find_cfg)
+int print(FILE_INFO* file_info, PRINT_CFG *print_flags, FIND_CFG *find_cfg)
 {
     FEnter();
 
-    //g_needle = find_cfg->needle;
-    //g_needle_ln = find_cfg->needle_ln;
-    
+    int s = 0;
     int errsv;
     FILE* fi;
     uint8_t* buffer = NULL;
@@ -128,7 +126,7 @@ void print(FILE_INFO* file_info, PRINT_CFG *print_flags, FIND_CFG *find_cfg)
     if ( !fi )
     {
         EPrint("Could not open \"%s\"! (0x%x)\n", file_info->path, errsv);
-        return;
+        return errsv;
     }
 
     buffer = (uint8_t*)malloc(buffer_size);
@@ -136,13 +134,14 @@ void print(FILE_INFO* file_info, PRINT_CFG *print_flags, FIND_CFG *find_cfg)
     {
         errsv = errno;
         EPrint("Malloc buffer failed! (0x%x)\n", errsv);
+        s = errsv;
         goto clean;
     }
 
     Printer_setSkipBytes(print_flags->skip);
     if ( print_flags->mode&MODE_FLAG_FIND )
     {
-        int s = Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
+        s = Finder_initFailure(find_cfg->needle, find_cfg->needle_ln, NULL);
         if ( s != 0 )
         {
             goto clean;
@@ -156,6 +155,7 @@ clean:
     Printer_cleanUp(buffer, fi);
 
     FLeave();
+    return s;
 }
 
 void Printer_setSkipBytes(uint32_t skip_bytes)

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "utils/env.h"
+#include "utils/common_fileio.h"
 
 #if defined(_LINUX) || defined(__APPLE__)
     #include <unistd.h>
@@ -68,32 +69,32 @@ int insert(FILE_INFO* file_info, uint8_t* payload, uint32_t payload_ln, size_t o
 
     // "ab+" results in strange behaviour
     // that's why this construct is used
-    //errno = 0;
+    errno = 0;
     fp = fopen(file_info->path, "rb+");
-    //int errsv = errno;
-    if ( !fp )
+    errsv = errno;
+    if ( !fp && errsv == ENOENT )
     {
         errno = 0;
         fp = fopen(file_info->path, "wb+");
         errsv = errno;
-        if ( !fp )
-        {
-            s = errsv;
-            EPrint("Could not open \"%s\"! (0x%x)\n", file_info->path, s);
-            goto clean;
-        }
+    }
+    if ( !fp )
+    {
+        s = errsv;
+        EPrint("Could not open \"%s\"! (0x%x)\n", file_info->path, s);
+        goto clean;
     }
 
     // read the file in buffer_size chunks
     while ( bytes_read == buffer_size )
     {
         // jump to insert offset
-        s = fseek(fp, offset, SEEK_SET);
+        s = my_fseek(fp, offset, SEEK_SET);
         errsv = errno;
         if ( s != 0 )
         {
             s = errsv;
-            EPrint("FSeek in \"%s\"! (0x%x)\n", file_info->path, errsv);
+            EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, errsv);
             goto clean;
         }
 
@@ -108,12 +109,12 @@ int insert(FILE_INFO* file_info, uint8_t* payload, uint32_t payload_ln, size_t o
         }
 
         // jump back to insert offset
-        s = fseek(fp, offset, SEEK_SET);        // f: .....0123456789ABCDEF, buf = 0123456789ABCDEF, payload = DEAD0BEA
+        s = my_fseek(fp, offset, SEEK_SET);        // f: .....0123456789ABCDEF, buf = 0123456789ABCDEF, payload = DEAD0BEA
         errsv = errno;
         if ( s != 0 )
         {
             s = errsv;
-            EPrint("FSeek in \"%s\"! (0x%x)\n", file_info->path, errsv);
+            EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, errsv);
             goto clean;
         }
 
@@ -166,12 +167,12 @@ int insert(FILE_INFO* file_info, uint8_t* payload, uint32_t payload_ln, size_t o
     {
         DPrint("bytes_read > payload_ln\n");
         DPrint("  offset: 0x%zx\n", offset);
-        s = fseek(fp, offset, SEEK_SET);
+        s = my_fseek(fp, offset, SEEK_SET);
         errsv = errno;
         if ( s != 0 )
         {
             s = errsv;
-            EPrint("FSeek in \"%s\"! (0x%x)\n", file_info->path, errsv);
+            EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, errsv);
             goto clean;
         }
         
@@ -190,12 +191,12 @@ int insert(FILE_INFO* file_info, uint8_t* payload, uint32_t payload_ln, size_t o
     {
         DPrint("bytes_read <= payload_ln\n");
         DPrint("  offset: 0x%zx\n", offset);
-        s = fseek(fp, offset, SEEK_SET);
+        s = my_fseek(fp, offset, SEEK_SET);
         errsv = errno;
         if ( s != 0 )
         {
             s = errsv;
-            EPrint("FSeek in \"%s\"! (0x%x)\n", file_info->path, errsv);
+            EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, errsv);
             goto clean;
         }
         
@@ -269,12 +270,12 @@ int overwrite(FILE_INFO* file_info, uint8_t* payload, uint32_t payload_ln, size_
 //    fclose(bck);
     // end backup
 
-    s = fseek(fp, offset, SEEK_SET);
+    s = my_fseek(fp, offset, SEEK_SET);
     errsv = errno;
     if ( s != 0 )
     {
         s = errsv;
-        EPrint("FSeek in \"%s\"! (0x%x)\n", file_info->path, errsv);
+        EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, errsv);
         goto clean;
     }
 
@@ -334,12 +335,12 @@ int deleteBytes(FILE_INFO* file_info, size_t start, size_t ln)
 
     end = start + ln;
     offset = end;
-    s = fseek(fp, offset, SEEK_SET);
+    s = my_fseek(fp, offset, SEEK_SET);
     errsv = errno;
     if ( s != 0 )
     {
         s = errsv;
-        EPrint("FSeek in \"%s\"! (0x%x)\n", file_info->path, errsv);
+        EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, errsv);
         goto clean;
     }
 
@@ -348,12 +349,12 @@ int deleteBytes(FILE_INFO* file_info, size_t start, size_t ln)
         memset(buf, 0, BLOCK_SIZE);
 
         // read from offset
-        s = fseek(fp, offset, SEEK_SET);
+        s = my_fseek(fp, offset, SEEK_SET);
         errsv = errno;
         if ( s != 0 )
         {
             s = errsv;
-            EPrint("FSeek failed in \"%s\"! (0x%x)\n", file_info->path, s);
+            EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, s);
             goto clean;
         }
 
@@ -367,12 +368,12 @@ int deleteBytes(FILE_INFO* file_info, size_t start, size_t ln)
         }
 
         // write to start
-        s = fseek(fp, start, SEEK_SET);     // f: ....0123456789ABCDEF, buf = 01234567, ln =
+        s = my_fseek(fp, start, SEEK_SET);     // f: ....0123456789ABCDEF, buf = 01234567, ln =
         errsv = errno;
         if ( s != 0 )
         {
             s = errsv;
-            EPrint("FSeek failed in \"%s\"! (0x%x)\n", file_info->path, s);
+            EPrint("fseek failed in \"%s\"! (0x%x)\n", file_info->path, s);
             goto clean;
         }
 

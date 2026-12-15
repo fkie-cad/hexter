@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// #include "utils/common_fileio.h"
+#include "utils/common_fileio.h"
 #include "utils/Strings.h"
 #include "Finder.h"
 #include "Globals.h"
@@ -118,6 +118,7 @@ size_t findNeedleInFP(const uint8_t* needle, uint32_t needle_ln, size_t offset, 
     size_t read_size = buf_ln;
     size_t block_i, j;
     size_t found = FIND_FAILURE;
+    int s = 0;
 
     //DPrint("findNeedleInFP(0x%zx, 0x%zx)\n", offset, max_offset);
     //DPrint("  flags: 0x%x\n", flags);
@@ -139,7 +140,9 @@ size_t findNeedleInFP(const uint8_t* needle, uint32_t needle_ln, size_t offset, 
         if ( offset + read_size > max_offset )
             read_size = max_offset - offset;
 
-        fseek(fi, offset, SEEK_SET);
+        s = my_fseek(fi, offset, SEEK_SET);
+        if ( s != 0 )
+            break;
         n = fread(buf, 1, read_size, fi);
         
         if ( flags & FIND_FLAG_CASE_INSENSITIVE )
